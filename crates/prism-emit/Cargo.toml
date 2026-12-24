@@ -1,0 +1,22 @@
+[package]
+name = "prism-emit"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Imperfect pulsed optical emitters, fs-phs passive RLC pulser discharge, thermal/chirp diode physics, Weibull/Arrhenius-Eyring degradation kinetics, and advisory IEC 60825-1 / IEC 60079-28 safety margins."
+
+[package.metadata.frankensim]
+layer = "L3"
+
+[dependencies]
+fs-evidence = { workspace = true }
+fs-math = { workspace = true }
+fs-phs = { workspace = true }
+fs-qty = { workspace = true }
+fs-rand = { workspace = true }
+prism-core = { workspace = true }
+
+[lints]
+workspace = true

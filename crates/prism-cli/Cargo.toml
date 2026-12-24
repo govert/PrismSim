@@ -20,6 +20,7 @@ fs-io = { workspace = true }
 fs-qty = { workspace = true }
 prism-acq = { workspace = true }
 prism-core = { workspace = true }
+prism-emit = { workspace = true }
 prism-optics = { workspace = true }
 prism-photodet = { workspace = true }
 

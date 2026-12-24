@@ -13,6 +13,7 @@ exclude = [
 ]
 members = [
     "crates/prism-core",
+    "crates/prism-emit",
     "crates/prism-photodet",
     "crates/prism-acq",
     "crates/prism-optics",
@@ -31,6 +32,7 @@ authors = ["PrismSim contributors"]
 [workspace.dependencies]
 # Pack-internal crates
 prism-core = { path = "crates/prism-core" }
+prism-emit = { path = "crates/prism-emit" }
 prism-photodet = { path = "crates/prism-photodet" }
 prism-acq = { path = "crates/prism-acq" }
 prism-optics = { path = "crates/prism-optics" }
@@ -45,6 +47,7 @@ fs-fft = { path = ".external/frankensim/crates/fs-fft" }
 fs-geom = { path = ".external/frankensim/crates/fs-geom" }
 fs-io = { path = ".external/frankensim/crates/fs-io" }
 fs-math = { path = ".external/frankensim/crates/fs-math" }
+fs-phs = { path = ".external/frankensim/crates/fs-phs" }
 fs-qty = { path = ".external/frankensim/crates/fs-qty" }
 fs-rand = { path = ".external/frankensim/crates/fs-rand" }
 fs-vfit = { path = ".external/frankensim/crates/fs-vfit" }
