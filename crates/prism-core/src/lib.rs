@@ -1,9 +1,16 @@
 //! `prism-core` — L1 bedrock types for PrismSim.
 //!
 //! Provides detection-stage count tags over FrankenSim's 6-base [`fs_qty`],
-//! deterministic RNG helpers over [`fs_rand::Stream`], and the pure
+//! 300–1200 nm spectral curves and physical illuminants ([`spectra`]),
+//! deterministic discrete photon-counting and speckle RNG over
+//! [`fs_rand::Stream`] ([`rng`]), pure hierarchical imperfect-component and
+//! statistical reliability contracts ([`imperfection`]), and the pure
 //! [`TimeResolvedIrradiance`] data contract shared between L5 optical transport
 //! and L3 photodetection.
+
+pub mod imperfection;
+pub mod rng;
+pub mod spectra;
 
 use core::fmt;
 use fs_qty::{Energy, Length, Time, units};
@@ -17,6 +24,9 @@ pub const PLANCK_H_J_S: f64 = 6.626_070_15e-34;
 /// Exact SI 2019 speed of light in vacuum in m/s.
 pub const SPEED_OF_LIGHT_M_S: f64 = 299_792_458.0;
 
+/// Exact SI 2019 Boltzmann constant in J/K.
+pub const BOLTZMANN_K_J_K: f64 = 1.380_649e-23;
+
 /// Structured validation errors for `prism-core` primitives.
 #[derive(Debug, Clone, PartialEq)]
 pub enum CoreError {
@@ -29,6 +39,10 @@ pub enum CoreError {
     },
     /// A waveform had zero time bins.
     EmptyWaveform,
+    /// Two time-resolved waveforms had incompatible grids or wavelengths.
+    IncompatibleWaveforms(&'static str),
+    /// A spectral curve or wavelength grid violated monotonicity or length invariants.
+    InvalidSpectrum(&'static str),
 }
 
 impl fmt::Display for CoreError {
@@ -40,6 +54,8 @@ impl fmt::Display for CoreError {
             Self::EmptyWaveform => {
                 write!(f, "time-resolved waveform must contain at least one bin")
             }
+            Self::IncompatibleWaveforms(msg) => write!(f, "incompatible waveforms: {msg}"),
+            Self::InvalidSpectrum(msg) => write!(f, "invalid spectrum: {msg}"),
         }
     }
 }
@@ -204,21 +220,39 @@ impl TimeResolvedIrradiance {
     pub fn total_mean_photons(&self) -> Photons {
         Photons(self.total_energy().value() / self.photon_energy().value())
     }
-}
 
-/// Deterministic photon-counting RNG facade keyed by [`fs_rand::StreamKey`].
-pub mod rng {
-    use fs_rand::{Stream, StreamKey};
-
-    /// Derive a fresh deterministic [`Stream`] at index 0 for a logical PrismSim kernel.
-    #[must_use]
-    pub fn stream_for(seed: u64, kernel: u32, tile: u32) -> Stream {
-        StreamKey { seed, kernel, tile }.stream()
+    /// Superpose a constant non-negative background optical power (in watts) onto every bin.
+    pub fn with_constant_background_w(&self, background_w: f64) -> Result<Self, CoreError> {
+        if !background_w.is_finite() || background_w < 0.0 {
+            return Err(CoreError::InvalidQuantity {
+                field: "background_w",
+                value: background_w,
+            });
+        }
+        let watts = self.watts.iter().map(|&w| w + background_w).collect();
+        Self::new(self.t0, self.dt, self.wavelength, watts)
     }
 
-    /// Draw a single deterministic `f64` in `[0, 1)` from `stream`.
-    pub fn next_unit_f64(stream: &mut Stream) -> f64 {
-        stream.next_f64()
+    /// Superpose another time-aligned waveform (e.g. signal + stray + foreground dust).
+    pub fn superpose(&self, other: &Self) -> Result<Self, CoreError> {
+        if self.len() != other.len() {
+            return Err(CoreError::IncompatibleWaveforms("bin count mismatch"));
+        }
+        if (self.t0.value() - other.t0.value()).abs() > 1.0e-18
+            || (self.dt.value() - other.dt.value()).abs() > 1.0e-18
+        {
+            return Err(CoreError::IncompatibleWaveforms("time grid mismatch"));
+        }
+        if (self.wavelength.value() - other.wavelength.value()).abs() > 1.0e-15 {
+            return Err(CoreError::IncompatibleWaveforms("wavelength mismatch"));
+        }
+        let watts = self
+            .watts
+            .iter()
+            .zip(other.watts.iter())
+            .map(|(&a, &b)| a + b)
+            .collect();
+        Self::new(self.t0, self.dt, self.wavelength, watts)
     }
 }
 
@@ -242,6 +276,12 @@ mod tests {
         let e_photon = PLANCK_H_J_S * SPEED_OF_LIGHT_M_S / 905.0e-9;
         let expected_photons = expected_energy / e_photon;
         assert!((wf.total_mean_photons().0 - expected_photons).abs() <= 1.0e-6);
+
+        let bg = wf.with_constant_background_w(0.5e-3).expect("bg");
+        let combined = wf.superpose(&bg).expect("superpose");
+        assert!(
+            (combined.total_energy().value() - (expected_energy * 2.0 + 2.0e-12)).abs() < 1.0e-24
+        );
     }
 
     #[test]
