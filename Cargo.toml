@@ -43,6 +43,7 @@ fs-io = { path = ".external/frankensim/crates/fs-io" }
 fs-math = { path = ".external/frankensim/crates/fs-math" }
 fs-qty = { path = ".external/frankensim/crates/fs-qty" }
 fs-rand = { path = ".external/frankensim/crates/fs-rand" }
+fs-vfit = { path = ".external/frankensim/crates/fs-vfit" }
 # Minimal feature set per docs/ARCHITECTURE.md §2 (avoids fs-lbm/fs-solid/fs-conduction).
 fs-render = { path = ".external/frankensim/crates/fs-render", default-features = false, features = ["chart-backends", "tracer", "volumes"] }
 

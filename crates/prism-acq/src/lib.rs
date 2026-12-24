@@ -1,11 +1,25 @@
-//! `prism-acq` — L3 analog front-end, ADC, and bit-exact integer accumulator.
+//! `prism-acq` — L3 wideband analog front-end, imperfect N-bit ADC, bit-exact
+//! integer equivalent-time Vernier accumulator, and quarantined `ADPT-2026-07`
+//! RTL verification vectors.
 //!
-//! Consumes detector current waveforms and emits quantized [`AdcCodes`],
-//! exact `i64` accumulated traces, and quarantined `ADPT-2026-07` RTL test
-//! vectors for out-of-process HDL verification.
+//! Directly integrates upstream [`fs_vfit`] (`L3 -> L3`) inside
+//! [`upstream_bridge`] so measured bench AFE/balun transfer functions compile
+//! into certified stable discrete-time parallel biquad filters.
+
+pub mod adc;
+pub mod afe;
+mod upstream_bridge;
+pub mod vernier;
+
+pub use adc::{AdcImperfectionSpec, AdcSpec, QuantizedTrace, digitize_voltage};
+pub use afe::{AfeOutput, AfeSpec, WidebandAfeSpec, process_wideband_afe};
+pub use upstream_bridge::MeasuredAfeFilter;
+pub use vernier::{
+    BankSelect, DualBankAccumulator, DualBankSnapshot, SupervisionSummary, VernierSpec,
+    synthesize_vernier_superframe,
+};
 
 use core::fmt;
-use prism_core::AdcCodes;
 
 /// Crate version string for provenance stamping.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -26,6 +40,29 @@ pub enum AcqError {
     ZeroShots,
     /// Checked `i64` accumulator overflowed.
     AccumulatorOverflow,
+    /// Vernier `(shots, bins)` ratio is zero or not coprime.
+    InvalidVernierRatio {
+        /// Shots per superframe `M`.
+        shots: u32,
+        /// Bins per superframe `N`.
+        bins: u32,
+    },
+    /// Input trace length did not match expected superframe length.
+    LengthMismatch {
+        /// Expected sample count.
+        expected: usize,
+        /// Supplied sample count.
+        actual: usize,
+    },
+    /// Attempted to snapshot dual-bank histograms outside an even `(Bank A, Bank B)` pair boundary.
+    UnbalancedPairSnapshot {
+        /// Completed `Bank A` superframes.
+        bank_a_frames: u32,
+        /// Completed `Bank B` superframes.
+        bank_b_frames: u32,
+    },
+    /// Upstream `fs-vfit` fitting or discretization failure.
+    VfitError(String),
 }
 
 impl fmt::Display for AcqError {
@@ -42,87 +79,28 @@ impl fmt::Display for AcqError {
             }
             Self::ZeroShots => write!(f, "accumulation shot count must be at least 1"),
             Self::AccumulatorOverflow => write!(f, "integer accumulator overflowed i64"),
+            Self::InvalidVernierRatio { shots, bins } => {
+                write!(
+                    f,
+                    "Vernier ratio ({shots}, {bins}) must be positive and coprime"
+                )
+            }
+            Self::LengthMismatch { expected, actual } => {
+                write!(f, "expected {expected} samples, received {actual}")
+            }
+            Self::UnbalancedPairSnapshot {
+                bank_a_frames,
+                bank_b_frames,
+            } => write!(
+                f,
+                "cannot freeze pair snapshot with unbalanced banks (A={bank_a_frames}, B={bank_b_frames})"
+            ),
+            Self::VfitError(msg) => write!(f, "fs-vfit transfer filter error: {msg}"),
         }
     }
 }
 
 impl std::error::Error for AcqError {}
-
-/// Static analog front-end specification (Slice 1 baseline).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct AfeSpec {
-    /// Transimpedance gain in ohms (`> 0`).
-    pub transimpedance_ohm: f64,
-    /// Output baseline voltage offset in volts.
-    pub offset_v: f64,
-}
-
-impl AfeSpec {
-    /// Validate AFE parameters.
-    pub fn validate(&self) -> Result<(), AcqError> {
-        if !self.transimpedance_ohm.is_finite() || self.transimpedance_ohm <= 0.0 {
-            return Err(AcqError::InvalidParameter {
-                field: "transimpedance_ohm",
-                value: self.transimpedance_ohm,
-            });
-        }
-        if !self.offset_v.is_finite() {
-            return Err(AcqError::InvalidParameter {
-                field: "offset_v",
-                value: self.offset_v,
-            });
-        }
-        Ok(())
-    }
-}
-
-/// Signed two's-complement N-bit ADC specification.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct AdcSpec {
-    /// Resolution in bits (`1..=24`).
-    pub bits: u8,
-    /// Bipolar full-scale peak voltage in volts (`> 0`).
-    pub full_scale_v: f64,
-}
-
-impl AdcSpec {
-    /// Validate ADC parameters.
-    pub fn validate(&self) -> Result<(), AcqError> {
-        if !(1..=24).contains(&self.bits) {
-            return Err(AcqError::InvalidBitWidth(self.bits));
-        }
-        if !self.full_scale_v.is_finite() || self.full_scale_v <= 0.0 {
-            return Err(AcqError::InvalidParameter {
-                field: "full_scale_v",
-                value: self.full_scale_v,
-            });
-        }
-        Ok(())
-    }
-
-    /// Minimum representable signed code.
-    #[must_use]
-    pub const fn min_code(&self) -> i32 {
-        -(1_i32 << (self.bits - 1))
-    }
-
-    /// Maximum representable signed code.
-    #[must_use]
-    pub const fn max_code(&self) -> i32 {
-        (1_i32 << (self.bits - 1)) - 1
-    }
-}
-
-/// Digitized single-shot trace with rail clipping counters.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct QuantizedTrace {
-    /// Quantized ADC codes per sample.
-    pub codes: Vec<AdcCodes>,
-    /// Number of samples clamped at `min_code`.
-    pub clip_low_count: usize,
-    /// Number of samples clamped at `max_code`.
-    pub clip_high_count: usize,
-}
 
 /// Exact integer multi-shot accumulated waveform.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,7 +122,7 @@ pub struct RtlVectorRecord {
     pub expected_accum: i64,
 }
 
-/// Digitize an input current trace (amperes) through the static AFE and ADC.
+/// Digitize an input current trace (amperes) through the static AFE and ideal ADC.
 pub fn digitize_current(
     current_a: &[f64],
     afe: &AfeSpec,
@@ -153,14 +131,7 @@ pub fn digitize_current(
     afe.validate()?;
     adc.validate()?;
 
-    let min_c = adc.min_code();
-    let max_c = adc.max_code();
-    let lsb_v = adc.full_scale_v / f64::from(1_i32 << (adc.bits - 1));
-
-    let mut codes = Vec::with_capacity(current_a.len());
-    let mut clip_low_count = 0usize;
-    let mut clip_high_count = 0usize;
-
+    let mut voltages = Vec::with_capacity(current_a.len());
     for &i_a in current_a {
         if !i_a.is_finite() {
             return Err(AcqError::InvalidParameter {
@@ -168,29 +139,16 @@ pub fn digitize_current(
                 value: i_a,
             });
         }
-        let v = i_a * afe.transimpedance_ohm + afe.offset_v;
-        let scaled = (v / lsb_v).round_ties_even();
-        let code = if scaled <= f64::from(min_c) {
-            if scaled < f64::from(min_c) {
-                clip_low_count += 1;
-            }
-            min_c
-        } else if scaled >= f64::from(max_c) {
-            if scaled > f64::from(max_c) {
-                clip_high_count += 1;
-            }
-            max_c
-        } else {
-            scaled as i32
-        };
-        codes.push(AdcCodes(code));
+        voltages.push(i_a * afe.transimpedance_ohm + afe.offset_v);
     }
 
-    Ok(QuantizedTrace {
-        codes,
-        clip_low_count,
-        clip_high_count,
-    })
+    let imp = AdcImperfectionSpec {
+        adc: *adc,
+        aperture_jitter_rms_s: 0.0,
+        inl_bow_lsb: 0.0,
+        offset_lsb: 0.0,
+    };
+    digitize_voltage(&voltages, 1.0e-9, &imp, None)
 }
 
 /// Accumulate a stationary quantized trace identically over `shots` repetitions
@@ -235,6 +193,7 @@ pub fn build_rtl_vector_set(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use prism_core::AdcCodes;
 
     #[test]
     fn quantization_and_accumulation_are_bit_exact() {
