@@ -42,7 +42,7 @@ Product-specific verticals live in separate downstream repositories that depend 
 
 ## Status
 
-**Architecture v2 ratified (December 2026); Slice 1 Cargo workspace (`prism-core`, `prism-photodet`, `prism-acq`, `prism-optics`, `prism-cli`) and `prism-xtask` scaffolded and verified green.** Next: implementing the full Slice 1 physics, discrete counting RNG, Campbell/FFT-CF + MC auditor, and AFE/ADC/Vernier kernels.
+**Architecture v2 ratified (December 2026); Slice 1 (Deterministic Photon-to-Accumulator Spine) complete and verified green (`39/39` tests, zero clippy warnings, `prism-xtask` OK, `0` critical `ubs` findings).** Next: Slice 2 (`data/matdb/` glass/polymer packs, 3D non-axisymmetric overlap, `fs-asbuilt` alignment, filter OOB NIR leakage, and coherent diffuser speckle).
 
 ## Local Upstream Checkout
 

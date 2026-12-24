@@ -3,10 +3,12 @@
 ## Purpose and layer
 Top-level runnable `prism` command-line driver for PrismSim. Orchestrates
 L5 optical transport (`prism-optics`), L1 data contracts (`prism-core`), L3
-photodetection (`prism-photodet`), and L3 acquisition (`prism-acq`) in Slice 1
-via `prism run` and `prism rtl-vectors`. Subsequent slices add `prism safety`,
-`prism sensitivity`, `prism next-experiment`, and custody-enforced
-`prism blind-score`.
+photodetection (`prism-photodet` Campbell/FFT-CF + optional event-MC auditor),
+and L3 acquisition (`prism-acq` wideband AFE + imperfect ADC + bit-exact
+dual-bank Vernier accumulator) in Slice 1 via `prism run` and
+`prism rtl-vectors`. Subsequent slices add `prism safety`, `prism sensitivity`,
+`prism next-experiment`, `prism toleralloc`, `prism trade-space`,
+`prism monitor`, `prism blind-score`, and `prism verify-package`.
 
 Layer: `L6` (HELM). Runtime dependencies: `prism-core` (`L1`), `prism-photodet`
 (`L3`), `prism-acq` (`L3`), `prism-optics` (`L5`), `fs-qty` (`UTIL`),
@@ -14,20 +16,22 @@ Layer: `L6` (HELM). Runtime dependencies: `prism-core` (`L1`), `prism-photodet`
 
 ## Public types and semantics
 - Binary `prism` with subcommands:
-  - `prism run` — executes the Slice 1 deterministic photon-to-accumulator
-    spine and prints a structured JSON summary carrying explicit `claim_class`
-    and `no_claim` disclosures.
-  - `prism rtl-vectors` — generates deterministic quarantined (`ADPT-2026-07`)
-    RTL verification vectors for out-of-process HDL cross-checks.
+  - `prism run [OPTIONS]` — executes the full Slice 1 deterministic
+    photon-to-accumulator spine (including optional `--mc-audit <N>` per-cell
+    event-MC cross-check) and prints a structured JSON summary carrying
+    explicit `claim_class`, `evidence_regime`, and `no_claim` disclosures.
+  - `prism rtl-vectors [OPTIONS]` — emits deterministic quarantined
+    (`ADPT-2026-07`) dual-bank Vernier verification vectors for out-of-process
+    HDL cross-checks.
   - `prism version` / `prism --help` — reports workspace crate versions and
     usage.
 - `upstream_bridge` (internal module) — isolates medium-velocity upstream
   `fs-evidence` / `fs-io` touchpoints.
 
 ## Invariants
-- Every user-facing report explicitly emits `claim_class` and `no_claim`
-  boundaries; never emits hardcoded `verified: true` or `certified: true`
-  verdicts.
+- Every user-facing report explicitly emits `claim_class`, `evidence_regime`,
+  and `no_claim` boundaries; never emits hardcoded `verified: true` or
+  `certified: true` verdicts.
 - Zero third-party CLI dependencies (`std::env::args` only, honoring Decalogue
   P1).
 - Every non-`TOOL` PrismSim library crate is reachable from `prism-cli`.
@@ -38,8 +42,8 @@ subcommands, flags, or physics/acquisition validation errors; never panics on
 bad CLI arguments.
 
 ## Determinism class
-Strict deterministic (`D0`): identical CLI invocations emit bit-identical
-`stdout` JSON payloads.
+Strict deterministic (`D0`): identical CLI invocations (including `--mc-audit`)
+emit bit-identical `stdout` JSON payloads.
 
 ## Cancellation behavior
 Synchronous, bounded execution in Slice 1.
@@ -51,10 +55,13 @@ Zero `unsafe` code (`#![deny(unsafe_code)]` via workspace lints).
 None in Slice 1.
 
 ## Conformance tests
-- End-to-end CLI smoke tests validating `prism run` and `prism rtl-vectors`
-  determinism and explicit `no_claim` framing.
+- End-to-end deterministic `prism run` test verifying range recovery within
+  physical EMG+AFE group-delay bounds, zero A/B divergence, optional event-MC
+  audit execution, and explicit `no_claim` framing.
+- Deterministic `prism rtl-vectors` test verifying `ADPT-2026-07` quarantine
+  framing and exact `63`-shot Vernier metadata.
 
 ## No-claim boundaries
-- Slice 1 CLI outputs represent Level A code-verification scaffold results
-  (`Estimated` / `Unverified` authority) and carry no blind-validation or
-  laser-safety certification claims.
+- Slice 1 CLI outputs represent Level A code-verification results
+  (`conserved-quantity` / `no-useful-bound`) and carry no bench calibration,
+  laser-safety certification, or blind-validation claims.

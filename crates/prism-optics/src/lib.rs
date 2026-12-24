@@ -249,8 +249,8 @@ impl ThinLensHead {
 }
 
 /// Extended Slice 1 thin-lens active ToF lidar scene specification supporting
-/// air group index, EMG/Gaussian pulse shape, two-way Beer–Lambert dust extinction
-/// + homogeneous single-scatter foreground backscatter, internal `t_0` tap, and
+/// air group index, EMG/Gaussian pulse shape, two-way Beer–Lambert dust extinction,
+/// homogeneous single-scatter foreground backscatter, internal `t_0` tap, and
 /// continuous ambient background flux.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ActiveLidarScene {

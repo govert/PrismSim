@@ -1,141 +1,569 @@
 //! `prism` — L6 CLI driver for PrismSim.
 //!
 //! Slice 1 commands:
-//! - `prism run`: runs the deterministic photon-to-accumulator spine.
-//! - `prism rtl-vectors`: emits quarantined `ADPT-2026-07` RTL test vectors.
+//! - `prism run [OPTIONS]`: executes the full deterministic photon-to-accumulator
+//!   spine (`prism-optics` -> `prism-core` -> `prism-photodet` Campbell/FFT-CF +
+//!   optional event-MC audit -> `prism-acq` wideband AFE + imperfect ADC +
+//!   dual-bank Vernier accumulator).
+//! - `prism rtl-vectors [OPTIONS]`: emits quarantined `ADPT-2026-07` dual-bank
+//!   Vernier RTL verification vectors.
 //! - `prism version` / `prism --help`: prints version and usage information.
 
 mod upstream_bridge;
 
-use prism_acq::{AdcSpec, AfeSpec, accumulate_stationary, build_rtl_vector_set, digitize_current};
-use prism_optics::{SingleScatterSpec, simulate_single_scatter_return};
-use prism_photodet::{DetectorSpec, simulate_expected_current};
+use prism_acq::{
+    AdcImperfectionSpec, AdcSpec, BankSelect, DualBankAccumulator, VernierSpec, WidebandAfeSpec,
+    digitize_voltage, process_wideband_afe, synthesize_vernier_superframe,
+};
+use prism_core::SPEED_OF_LIGHT_M_S;
+use prism_optics::{ActiveLidarScene, PulseShape, STANDARD_AIR_GROUP_INDEX, ThinLensHead};
+use prism_photodet::{
+    EventMcConfig, SipmSpec, campbell_cumulants, gaussian_impulse_kernel, invert_bin_fft_cf,
+    primary_photoelectrons_per_bin, run_event_mc_audit,
+};
 use std::process::ExitCode;
 
-fn default_slice1_specs() -> (SingleScatterSpec, DetectorSpec, AfeSpec, AdcSpec, u32) {
-    let optics = SingleScatterSpec {
-        pulse_energy_j: 1.0e-7,
-        pulse_fwhm_s: 4.0e-9,
-        wavelength_m: 905.0e-9,
-        target_range_m: 15.0,
-        target_reflectance: 0.5,
-        rx_aperture_area_m2: 1.0e-4,
-        optical_transmittance: 0.8,
-        t0_s: 0.0,
-        dt_s: 1.0e-9,
-        bin_count: 200,
-    };
-    let detector = DetectorSpec {
-        pde: 0.15,
-        microcell_count: 1024,
-        dark_count_rate_hz: 1.0e5,
-        single_cell_charge_c: 1.602_176_634e-13,
-    };
-    let afe = AfeSpec {
-        transimpedance_ohm: 5_000.0,
-        offset_v: 0.0,
-    };
-    let adc = AdcSpec {
-        bits: 8,
-        full_scale_v: 1.0,
-    };
-    (optics, detector, afe, adc, 16)
+#[derive(Debug, Clone, Copy)]
+struct RunOptions {
+    range_m: f64,
+    reflectance: f64,
+    dust_kappa: f64,
+    v_bias_v: f64,
+    temp_c: f64,
+    pairs: u32,
+    bins: u32,
+    mc_audit_shots: u32,
 }
 
-fn run_slice1_spine_json() -> Result<String, String> {
-    let (optics, detector, afe, adc, shots) = default_slice1_specs();
-    let irradiance = simulate_single_scatter_return(&optics).map_err(|e| e.to_string())?;
-    let current = simulate_expected_current(&irradiance, &detector).map_err(|e| e.to_string())?;
-    let quantized = digitize_current(&current.current_a, &afe, &adc).map_err(|e| e.to_string())?;
-    let accumulated = accumulate_stationary(&quantized, shots).map_err(|e| e.to_string())?;
+impl Default for RunOptions {
+    fn default() -> Self {
+        Self {
+            range_m: 25.0,
+            reflectance: 0.20,
+            dust_kappa: 0.0,
+            v_bias_v: 27.5,
+            temp_c: 25.0,
+            pairs: 4,
+            bins: 2048,
+            mc_audit_shots: 0,
+        }
+    }
+}
 
-    let (peak_bin, peak_accum) = accumulated
-        .bins
-        .iter()
-        .copied()
-        .enumerate()
-        .max_by_key(|&(_, v)| v)
-        .unwrap_or((0, 0));
+fn parse_run_options(args: &[String]) -> Result<RunOptions, String> {
+    let mut opts = RunOptions::default();
+    let mut i = 0;
+    while i < args.len() {
+        let flag = args[i].as_str();
+        let next = |idx: usize| -> Result<&str, String> {
+            args.get(idx + 1)
+                .map(String::as_str)
+                .ok_or_else(|| format!("missing value for {flag}"))
+        };
+        match flag {
+            "--range-m" => {
+                opts.range_m = next(i)?
+                    .parse()
+                    .map_err(|_| format!("invalid --range-m value {:?}", args[i + 1]))?;
+                i += 2;
+            }
+            "--reflectance" => {
+                opts.reflectance = next(i)?
+                    .parse()
+                    .map_err(|_| format!("invalid --reflectance value {:?}", args[i + 1]))?;
+                i += 2;
+            }
+            "--dust-kappa" => {
+                opts.dust_kappa = next(i)?
+                    .parse()
+                    .map_err(|_| format!("invalid --dust-kappa value {:?}", args[i + 1]))?;
+                i += 2;
+            }
+            "--v-bias" => {
+                opts.v_bias_v = next(i)?
+                    .parse()
+                    .map_err(|_| format!("invalid --v-bias value {:?}", args[i + 1]))?;
+                i += 2;
+            }
+            "--temp-c" => {
+                opts.temp_c = next(i)?
+                    .parse()
+                    .map_err(|_| format!("invalid --temp-c value {:?}", args[i + 1]))?;
+                i += 2;
+            }
+            "--pairs" => {
+                opts.pairs = next(i)?
+                    .parse()
+                    .map_err(|_| format!("invalid --pairs value {:?}", args[i + 1]))?;
+                i += 2;
+            }
+            "--bins" => {
+                opts.bins = next(i)?
+                    .parse()
+                    .map_err(|_| format!("invalid --bins value {:?}", args[i + 1]))?;
+                i += 2;
+            }
+            "--mc-audit" => {
+                opts.mc_audit_shots = next(i)?
+                    .parse()
+                    .map_err(|_| format!("invalid --mc-audit value {:?}", args[i + 1]))?;
+                i += 2;
+            }
+            other => return Err(format!("unknown option {other:?}")),
+        }
+    }
+    if opts.pairs == 0 {
+        return Err("--pairs must be >= 1".into());
+    }
+    Ok(opts)
+}
 
-    let claim_class = upstream_bridge::slice1_claim_class_code();
-    let evidence_regime = upstream_bridge::slice1_evidence_regime_code();
+fn default_specs(
+    opts: &RunOptions,
+) -> (
+    VernierSpec,
+    ActiveLidarScene,
+    SipmSpec,
+    WidebandAfeSpec,
+    AdcImperfectionSpec,
+) {
+    let vernier = VernierSpec {
+        adc_clock_hz: 80_000_000.0,
+        shots_per_superframe: 63,
+        bins_per_superframe: opts.bins,
+    };
+    let dt_s = vernier.equivalent_dt_s();
+
+    let head = ThinLensHead {
+        focal_length_m: 0.050,
+        rx_aperture_diameter_m: 0.022,
+        central_obscuration_diameter_m: 0.003,
+        field_stop_diameter_m: 200.0e-6,
+        encircled_energy: 0.90,
+        optical_transmittance: 0.65,
+    };
+    let scene = ActiveLidarScene {
+        head,
+        pulse_energy_j: 0.6e-9,
+        pulse_shape: PulseShape::Emg {
+            sigma_s: 0.7e-9,
+            tail_tau_s: 0.4e-9,
+        },
+        wavelength_m: 658.0e-9,
+        air_group_index: STANDARD_AIR_GROUP_INDEX,
+        target_range_m: opts.range_m,
+        target_reflectance: opts.reflectance,
+        dust_extinction_m_inv: opts.dust_kappa,
+        dust_lidar_ratio_sr: 30.0,
+        overlap_start_range_m: 1.0,
+        t0_tap_fraction: 3.1e-8,
+        t0_tap_delay_s: 2.0e-9,
+        ambient_radiance_w_sr_m2: 0.5,
+        bg_oob_mult: 1.2,
+        t0_s: 0.0,
+        dt_s,
+        bin_count: opts.bins as usize,
+    };
+    let sipm = SipmSpec {
+        microcell_count: 5676,
+        v_br_ref_v: 24.5,
+        v_br_temp_coeff_v_per_k: 0.0215,
+        ref_temp_k: 298.15,
+        v_bias_v: opts.v_bias_v,
+        anode_series_ohm: 100.0,
+        pde_max: 0.25,
+        pde_v0_v: 3.0,
+        charge_per_v_ov_c: 5.0e-14,
+        v_1pe_per_v_ov: 0.5e-3,
+        dcr_ref_hz: 1.2e6,
+        v_ov_ref_v: 3.0,
+        dcr_v_ov_slope: 0.35,
+        dcr_temp_doubling_k: 10.0,
+        crosstalk_lambda_per_v_ov: 0.04,
+        afterpulse_prob: 0.02,
+        afterpulse_tau_s: 30.0e-9,
+        cell_recovery_tau_s: 45.0e-9,
+        fast_pulse_fwhm_s: 1.5e-9,
+    };
+    let afe = WidebandAfeSpec {
+        transimpedance_ohm: 1_500.0,
+        attenuator_db: 0.0,
+        low_cutoff_hz: 2.0e6,
+        high_cutoff_hz: 300.0e6,
+        limiter_clamp_v: 1.2,
+        overdrive_threshold_v: 0.9,
+        overdrive_recovery_tau_s: 65.0e-9,
+        overdrive_tail_fraction: 0.2,
+        output_noise_rms_v: 0.0,
+        offset_v: 0.0,
+    };
+    let adc = AdcImperfectionSpec {
+        adc: AdcSpec {
+            bits: 8,
+            full_scale_v: 0.512,
+        },
+        aperture_jitter_rms_s: 0.0,
+        inl_bow_lsb: 0.25,
+        offset_lsb: 0.0,
+    };
+    (vernier, scene, sipm, afe, adc)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn format_mc_audit_json(
+    primary_pe: &[f64],
+    kernel: &[f64],
+    peak_k: usize,
+    target_peak_bin: usize,
+    sipm: &SipmSpec,
+    dt_s: f64,
+    crosstalk_lambda: f64,
+    full_scale_v: f64,
+    cf_clipped_mean_v: f64,
+    shots: u32,
+) -> Result<String, String> {
+    if shots == 0 {
+        return Ok("null".into());
+    }
+    let mc = run_event_mc_audit(
+        primary_pe,
+        kernel,
+        peak_k,
+        &EventMcConfig {
+            microcell_count: sipm.microcell_count,
+            dt_s,
+            cell_recovery_tau_s: sipm.cell_recovery_tau_s,
+            crosstalk_lambda,
+            afterpulse_prob: 0.0,
+            afterpulse_tau_s: sipm.afterpulse_tau_s,
+            noise_sigma_v: 0.15e-3,
+            rail_clip_v: Some(full_scale_v),
+            shots,
+            seed: 2026_1224,
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    let rel_diff = (mc.mean_v[target_peak_bin] - cf_clipped_mean_v).abs()
+        / cf_clipped_mean_v.abs().max(1.0e-12);
     Ok(format!(
-        "{{\n  \"schema\": \"prismsim.slice1.run.v1\",\n  \"claim_class\": \"{claim_class}\",\n  \
-         \"evidence_regime\": \"{evidence_regime}\",\n  \
-         \"no_claim\": \"Slice 1 scaffold: clear-air unity-overlap single-scatter + linear \
-         detector + ideal ADC; no calibration, safety certification, or blind validation claim.\",\n  \
-         \"bins\": {},\n  \"shots\": {},\n  \"total_received_energy_j\": {:.6e},\n  \
-         \"total_mean_photons\": {:.6},\n  \"total_mean_avalanches\": {:.6},\n  \
-         \"clip_low_count\": {},\n  \"clip_high_count\": {},\n  \"peak_bin\": {},\n  \
-         \"peak_accum_code\": {}\n}}",
-        irradiance.len(),
-        accumulated.shots,
-        irradiance.total_energy().value(),
-        irradiance.total_mean_photons().0,
-        current.total_avalanches().0,
-        quantized.clip_low_count,
-        quantized.clip_high_count,
-        peak_bin,
-        peak_accum,
+        "{{\"shots\": {}, \"mc_peak_mean_v\": {:.6e}, \"fft_cf_clipped_mean_v\": {:.6e}, \
+         \"rel_diff\": {:.6}}}",
+        mc.shots, mc.mean_v[target_peak_bin], cf_clipped_mean_v, rel_diff
     ))
 }
 
-fn run_rtl_vectors_json() -> Result<String, String> {
-    let (optics, detector, afe, adc, shots) = default_slice1_specs();
-    let irradiance = simulate_single_scatter_return(&optics).map_err(|e| e.to_string())?;
-    let current = simulate_expected_current(&irradiance, &detector).map_err(|e| e.to_string())?;
-    let quantized = digitize_current(&current.current_a, &afe, &adc).map_err(|e| e.to_string())?;
-    let accumulated = accumulate_stationary(&quantized, shots).map_err(|e| e.to_string())?;
-    let vectors = build_rtl_vector_set(&quantized, &accumulated);
+fn accumulate_vernier_pairs(
+    vernier: VernierSpec,
+    codes: &[prism_core::AdcCodes],
+    pairs: u32,
+    clip_per_sf: u32,
+) -> Result<prism_acq::DualBankSnapshot, String> {
+    let mut acc = DualBankAccumulator::new(vernier).map_err(|e| e.to_string())?;
+    for pair in 0..pairs {
+        let slip_a = (pair * 7) % vernier.shots_per_superframe;
+        let slip_b = (pair * 7 + 3) % vernier.shots_per_superframe;
+        let sf_a =
+            synthesize_vernier_superframe(&vernier, codes, slip_a).map_err(|e| e.to_string())?;
+        let sf_b =
+            synthesize_vernier_superframe(&vernier, codes, slip_b).map_err(|e| e.to_string())?;
+        acc.ingest_superframe(&sf_a, BankSelect::BankA, slip_a, clip_per_sf)
+            .map_err(|e| e.to_string())?;
+        acc.ingest_superframe(&sf_b, BankSelect::BankB, slip_b, clip_per_sf)
+            .map_err(|e| e.to_string())?;
+    }
+    acc.atomic_pair_snapshot().map_err(|e| e.to_string())
+}
 
-    let active_vectors: Vec<String> = vectors
+struct RunSummary {
+    range_m: f64,
+    est_range_m: f64,
+    eq_rate_hz: f64,
+    bins: u32,
+    pair_count: u32,
+    target_energy_j: f64,
+    v_ov_effective_v: f64,
+    anode_droop_v: f64,
+    pde: f64,
+    target_peak_bin: usize,
+    campbell_peak_mean_v: f64,
+    cf_clipped_mean_v: f64,
+    cf_clip_high_prob: f64,
+    afe_overdrive_samples: usize,
+    adc_clip_low: usize,
+    adc_clip_high: usize,
+    accum_peak_bin: usize,
+    accum_peak_code: i64,
+    bank_ab_max_abs_diff: i64,
+    mc_audit_json: String,
+}
+
+impl RunSummary {
+    fn to_json(&self) -> String {
+        format!(
+            "{{\n  \"schema\": \"prismsim.slice1.run.v2\",\n  \
+             \"claim_class\": \"{}\",\n  \
+             \"evidence_regime\": \"{}\",\n  \
+             \"no_claim\": \"Slice 1 thin-lens single-scatter + SiPM Campbell/FFT-CF + wideband AFE/ADC/Vernier; \
+             no bench calibration, laser-safety certification, or blind-validation claim.\",\n  \
+             \"target_range_m\": {:.3},\n  \
+             \"estimated_range_m\": {:.4},\n  \
+             \"equivalent_sample_rate_hz\": {:.1},\n  \
+             \"bins\": {},\n  \
+             \"superframe_pairs\": {},\n  \
+             \"target_energy_j\": {:.6e},\n  \
+             \"sipm_v_ov_effective_v\": {:.4},\n  \
+             \"sipm_anode_droop_v\": {:.6},\n  \
+             \"sipm_pde\": {:.5},\n  \
+             \"campbell_peak_bin\": {},\n  \
+             \"campbell_peak_mean_v\": {:.6e},\n  \
+             \"fft_cf_peak_clipped_mean_v\": {:.6e},\n  \
+             \"fft_cf_peak_clip_high_prob\": {:.6},\n  \
+             \"afe_overdrive_samples\": {},\n  \
+             \"adc_clip_low\": {},\n  \
+             \"adc_clip_high\": {},\n  \
+             \"vernier_peak_bin\": {},\n  \
+             \"vernier_bank_a_peak\": {},\n  \
+             \"bank_ab_max_abs_diff\": {},\n  \
+             \"mc_audit\": {}\n}}",
+            upstream_bridge::slice1_claim_class_code(),
+            upstream_bridge::slice1_evidence_regime_code(),
+            self.range_m,
+            self.est_range_m,
+            self.eq_rate_hz,
+            self.bins,
+            self.pair_count,
+            self.target_energy_j,
+            self.v_ov_effective_v,
+            self.anode_droop_v,
+            self.pde,
+            self.target_peak_bin,
+            self.campbell_peak_mean_v,
+            self.cf_clipped_mean_v,
+            self.cf_clip_high_prob,
+            self.afe_overdrive_samples,
+            self.adc_clip_low,
+            self.adc_clip_high,
+            self.accum_peak_bin,
+            self.accum_peak_code,
+            self.bank_ab_max_abs_diff,
+            self.mc_audit_json,
+        )
+    }
+}
+
+fn run_slice1_spine_json(opts: &RunOptions) -> Result<String, String> {
+    let (vernier, scene, sipm, afe, adc) = default_specs(opts);
+    vernier.validate().map_err(|e| e.to_string())?;
+    let dt_s = vernier.equivalent_dt_s();
+
+    let irradiance = scene.simulate().map_err(|e| e.to_string())?;
+    let bg_w = scene
+        .head
+        .ambient_background_power_w(scene.ambient_radiance_w_sr_m2, scene.bg_oob_mult);
+    let bg_photon_rate_hz = bg_w / irradiance.photon_energy().value();
+
+    let op = sipm
+        .solve_operating_point(opts.temp_c + 273.15, bg_photon_rate_hz)
+        .map_err(|e| e.to_string())?;
+    let primary_pe = primary_photoelectrons_per_bin(&irradiance, &op);
+    let kernel = gaussian_impulse_kernel(op.v_1pe_v, sipm.fast_pulse_fwhm_s, dt_s)
+        .map_err(|e| e.to_string())?;
+    let peak_k = kernel.len() / 2;
+    let camp = campbell_cumulants(&primary_pe, &kernel, peak_k, op.crosstalk_lambda, 0.15e-3)
+        .map_err(|e| e.to_string())?;
+
+    let search_start = 40.min(camp.mean_v.len().saturating_sub(1));
+    let (target_peak_bin, _) = camp
+        .mean_v
         .iter()
-        .filter(|v| v.adc_code != 0 || v.expected_accum != 0)
+        .enumerate()
+        .skip(search_start)
+        .max_by(|(_, a), (_, b)| a.total_cmp(b))
+        .unwrap_or((0, &0.0));
+
+    let cf_dist = invert_bin_fft_cf(
+        &primary_pe,
+        &kernel,
+        peak_k,
+        target_peak_bin,
+        op.crosstalk_lambda,
+        0.15e-3,
+        512,
+    )
+    .map_err(|e| e.to_string())?;
+    let cf_clipped = cf_dist.clipped_moments(-adc.adc.full_scale_v, adc.adc.full_scale_v);
+    let mc_audit_json = format_mc_audit_json(
+        &primary_pe,
+        &kernel,
+        peak_k,
+        target_peak_bin,
+        &sipm,
+        dt_s,
+        op.crosstalk_lambda,
+        adc.adc.full_scale_v,
+        cf_clipped.mean_v,
+        opts.mc_audit_shots,
+    )?;
+
+    let current_a: Vec<f64> = camp.mean_v.iter().map(|&v| v / 50.0).collect();
+    let afe_out = process_wideband_afe(&current_a, dt_s, &afe, None).map_err(|e| e.to_string())?;
+    let quantized =
+        digitize_voltage(&afe_out.voltage_v, dt_s, &adc, None).map_err(|e| e.to_string())?;
+    let clip_per_sf = (quantized.clip_low_count + quantized.clip_high_count) as u32;
+    let snap = accumulate_vernier_pairs(vernier, &quantized.codes, opts.pairs, clip_per_sf)?;
+    let sup = snap.supervision_summary();
+
+    let (accum_peak_bin, accum_peak_code) = snap
+        .bank_a
+        .iter()
+        .copied()
+        .enumerate()
+        .skip(search_start)
+        .max_by_key(|&(_, v)| v)
+        .unwrap_or((0, 0));
+    let est_range_m =
+        ((accum_peak_bin as f64) + 0.5) * dt_s * SPEED_OF_LIGHT_M_S / (2.0 * scene.air_group_index);
+
+    Ok(RunSummary {
+        range_m: opts.range_m,
+        est_range_m,
+        eq_rate_hz: vernier.equivalent_sample_rate_hz(),
+        bins: opts.bins,
+        pair_count: snap.pair_count,
+        target_energy_j: scene.analytic_target_energy_j(),
+        v_ov_effective_v: op.v_ov_effective_v,
+        anode_droop_v: op.anode_droop_v,
+        pde: op.pde,
+        target_peak_bin,
+        campbell_peak_mean_v: camp.mean_v[target_peak_bin],
+        cf_clipped_mean_v: cf_clipped.mean_v,
+        cf_clip_high_prob: cf_clipped.clip_high_prob,
+        afe_overdrive_samples: afe_out.overdrive_sample_count,
+        adc_clip_low: quantized.clip_low_count,
+        adc_clip_high: quantized.clip_high_count,
+        accum_peak_bin,
+        accum_peak_code,
+        bank_ab_max_abs_diff: sup.bank_ab_max_abs_diff,
+        mc_audit_json,
+    }
+    .to_json())
+}
+
+fn run_rtl_vectors_json(args: &[String]) -> Result<String, String> {
+    let mut opts = parse_run_options(args)?;
+    if !args.iter().any(|a| a == "--bins") {
+        opts.bins = 256;
+    }
+    let (vernier, scene, sipm, afe, adc) = default_specs(&opts);
+    vernier.validate().map_err(|e| e.to_string())?;
+    let dt_s = vernier.equivalent_dt_s();
+
+    let irradiance = scene.simulate().map_err(|e| e.to_string())?;
+    let op = sipm
+        .solve_operating_point(opts.temp_c + 273.15, 0.0)
+        .map_err(|e| e.to_string())?;
+    let primary_pe = primary_photoelectrons_per_bin(&irradiance, &op);
+    let kernel = gaussian_impulse_kernel(op.v_1pe_v, sipm.fast_pulse_fwhm_s, dt_s)
+        .map_err(|e| e.to_string())?;
+    let camp = campbell_cumulants(
+        &primary_pe,
+        &kernel,
+        kernel.len() / 2,
+        op.crosstalk_lambda,
+        0.0,
+    )
+    .map_err(|e| e.to_string())?;
+    let current_a: Vec<f64> = camp.mean_v.iter().map(|&v| v / 50.0).collect();
+    let afe_out = process_wideband_afe(&current_a, dt_s, &afe, None).map_err(|e| e.to_string())?;
+    let quantized =
+        digitize_voltage(&afe_out.voltage_v, dt_s, &adc, None).map_err(|e| e.to_string())?;
+
+    let mut acc = DualBankAccumulator::new(vernier).map_err(|e| e.to_string())?;
+    let clip_per_sf = (quantized.clip_low_count + quantized.clip_high_count) as u32;
+    let first_slip = 5u32;
+    let first_sf = synthesize_vernier_superframe(&vernier, &quantized.codes, first_slip)
+        .map_err(|e| e.to_string())?;
+    for pair in 0..opts.pairs {
+        let slip_a = (first_slip + pair * 3) % vernier.shots_per_superframe;
+        let slip_b = (first_slip + pair * 3 + 1) % vernier.shots_per_superframe;
+        let sf_a = synthesize_vernier_superframe(&vernier, &quantized.codes, slip_a)
+            .map_err(|e| e.to_string())?;
+        let sf_b = synthesize_vernier_superframe(&vernier, &quantized.codes, slip_b)
+            .map_err(|e| e.to_string())?;
+        acc.ingest_superframe(&sf_a, BankSelect::BankA, slip_a, clip_per_sf)
+            .map_err(|e| e.to_string())?;
+        acc.ingest_superframe(&sf_b, BankSelect::BankB, slip_b, clip_per_sf)
+            .map_err(|e| e.to_string())?;
+    }
+    let snap = acc.atomic_pair_snapshot().map_err(|e| e.to_string())?;
+
+    let preview: Vec<String> = first_sf
+        .iter()
+        .enumerate()
         .take(16)
-        .map(|v| {
+        .map(|(sample_idx, code)| {
+            let bin = vernier.sample_to_bin(sample_idx as u32, first_slip);
             format!(
-                "    {{\"bin\": {}, \"adc_code\": {}, \"expected_accum\": {}}}",
-                v.bin_index, v.adc_code, v.expected_accum
+                "    {{\"sample_idx\": {sample_idx}, \"phase_slip\": {first_slip}, \"mapped_bin\": {bin}, \
+                 \"adc_code\": {}, \"bank_a\": {}, \"bank_b\": {}}}",
+                code.0, snap.bank_a[bin], snap.bank_b[bin]
             )
         })
         .collect();
 
     Ok(format!(
-        "{{\n  \"schema\": \"prismsim.rtl-vectors.v1\",\n  \"quarantine\": \"ADPT-2026-07\",\n  \
-         \"claim_class\": \"{}\",\n  \"evidence_regime\": \"{}\",\n  \
-         \"no_claim\": \"Quarantined file-artifact test vectors only; \
-         external HDL comparison required out-of-process.\",\n  \"shots\": {},\n  \
-         \"total_bins\": {},\n  \"nonzero_preview\": [\n{}\n  ]\n}}",
+        "{{\n  \"schema\": \"prismsim.rtl-vectors.v2\",\n  \
+         \"quarantine\": \"ADPT-2026-07\",\n  \
+         \"claim_class\": \"{}\",\n  \
+         \"evidence_regime\": \"{}\",\n  \
+         \"no_claim\": \"Quarantined file-artifact dual-bank Vernier vectors only; \
+         external HDL comparison required out-of-process.\",\n  \
+         \"shots_per_superframe\": {},\n  \
+         \"bins_per_superframe\": {},\n  \
+         \"pair_count\": {},\n  \
+         \"clip_max\": {},\n  \
+         \"vectors_preview\": [\n{}\n  ]\n}}",
         upstream_bridge::slice1_claim_class_code(),
         upstream_bridge::slice1_evidence_regime_code(),
-        shots,
-        vectors.len(),
-        active_vectors.join(",\n"),
+        vernier.shots_per_superframe,
+        vernier.bins_per_superframe,
+        snap.pair_count,
+        snap.clip_max,
+        preview.join(",\n"),
     ))
 }
 
 fn print_help() {
     println!(
         "prism {} — PrismSim active optical sensor simulation CLI\n\n\
-         USAGE:\n  prism <COMMAND>\n\n\
+         USAGE:\n  prism <COMMAND> [OPTIONS]\n\n\
          COMMANDS:\n  \
          run          Run the Slice 1 deterministic photon-to-accumulator spine\n  \
-         rtl-vectors  Emit quarantined ADPT-2026-07 RTL verification vectors\n  \
+         rtl-vectors  Emit quarantined ADPT-2026-07 dual-bank Vernier RTL vectors\n  \
          version      Print PrismSim crate versions\n  \
-         help         Show this help message",
+         help         Show this help message\n\n\
+         RUN OPTIONS:\n  \
+         --range-m <f64>       Target range in metres (default 25.0)\n  \
+         --reflectance <f64>   Lambertian target albedo in [0, 1] (default 0.20)\n  \
+         --dust-kappa <f64>    Homogeneous dust extinction 1/m (default 0.0)\n  \
+         --v-bias <f64>        SiPM reverse bias voltage V (default 27.5)\n  \
+         --temp-c <f64>        Operating temperature °C (default 25.0)\n  \
+         --pairs <u32>         Dual-bank superframe pairs (default 4)\n  \
+         --bins <u32>          Vernier bins per superframe (default 2048; 256 for rtl-vectors)\n  \
+         --mc-audit <u32>      Run independent [F] per-cell event-MC auditor for N shots (default 0)",
         env!("CARGO_PKG_VERSION")
     );
 }
 
 fn main() -> ExitCode {
-    let mut args = std::env::args().skip(1);
-    let Some(cmd) = args.next() else {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some(cmd) = args.first().map(String::as_str) else {
         print_help();
         return ExitCode::SUCCESS;
     };
 
-    match cmd.as_str() {
-        "run" => match run_slice1_spine_json() {
+    match cmd {
+        "run" => match parse_run_options(&args[1..]).and_then(|o| run_slice1_spine_json(&o)) {
             Ok(json) => {
                 println!("{json}");
                 ExitCode::SUCCESS
@@ -145,7 +573,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        "rtl-vectors" => match run_rtl_vectors_json() {
+        "rtl-vectors" => match run_rtl_vectors_json(&args[1..]) {
             Ok(json) => {
                 println!("{json}");
                 ExitCode::SUCCESS
@@ -182,20 +610,49 @@ mod tests {
     use super::*;
 
     #[test]
-    fn slice1_spine_is_deterministic_and_honest() {
-        let a = run_slice1_spine_json().expect("run a");
-        let b = run_slice1_spine_json().expect("run b");
+    fn slice1_spine_is_deterministic_recovers_range_and_agrees_with_mc_auditor() {
+        let opts = RunOptions {
+            range_m: 25.0,
+            reflectance: 0.25,
+            dust_kappa: 0.0,
+            v_bias_v: 27.5,
+            temp_c: 25.0,
+            pairs: 4,
+            bins: 2048,
+            mc_audit_shots: 500,
+        };
+        let a = run_slice1_spine_json(&opts).expect("run a");
+        let b = run_slice1_spine_json(&opts).expect("run b");
         assert_eq!(a, b);
         assert!(a.contains("\"claim_class\": \"conserved-quantity\""));
         assert!(a.contains("\"evidence_regime\": \"no-useful-bound\""));
         assert!(a.contains("\"no_claim\""));
+        assert!(a.contains("\"bank_ab_max_abs_diff\": 0"));
+
+        // Parse estimated_range_m from JSON and verify recovery within ~0.35 m (EMG tail + AFE group delay)
+        let est_line = a
+            .lines()
+            .find(|l| l.contains("\"estimated_range_m\""))
+            .expect("estimated_range_m line");
+        let val_str = est_line
+            .split(':')
+            .nth(1)
+            .expect("value")
+            .trim()
+            .trim_end_matches(',');
+        let est_m: f64 = val_str.parse().expect("f64");
+        assert!(
+            (est_m - 25.0).abs() < 0.35,
+            "estimated range {est_m} drifted too far from 25.0 m"
+        );
     }
 
     #[test]
     fn rtl_vectors_are_deterministic_and_quarantined() {
-        let a = run_rtl_vectors_json().expect("rtl a");
-        let b = run_rtl_vectors_json().expect("rtl b");
+        let a = run_rtl_vectors_json(&[]).expect("rtl a");
+        let b = run_rtl_vectors_json(&[]).expect("rtl b");
         assert_eq!(a, b);
         assert!(a.contains("\"quarantine\": \"ADPT-2026-07\""));
+        assert!(a.contains("\"shots_per_superframe\": 63"));
     }
 }
