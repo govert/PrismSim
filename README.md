@@ -44,10 +44,12 @@ Product-specific verticals live in separate downstream repositories that depend 
 
 ## Local Upstream Checkout
 
-PrismSim builds against an untouched, **gitignored** local checkout of FrankenSim at `./frankensim/`, tracking upstream pragmatically via [`frankensim.lock`](frankensim.lock) and matching upstream's nightly toolchain in [`rust-toolchain.toml`](rust-toolchain.toml):
+PrismSim builds against an untouched, **gitignored** local checkout of FrankenSim at `./.external/frankensim/` (with FrankenSim's constellation siblings bootstrapped alongside it inside `./.external/`), tracking upstream pragmatically via [`frankensim.lock`](frankensim.lock) and matching upstream's nightly toolchain in [`rust-toolchain.toml`](rust-toolchain.toml):
 
 ```bash
-git clone https://github.com/Dicklesworthstone/frankensim.git frankensim
+mkdir -p .external
+git clone https://github.com/Dicklesworthstone/frankensim.git .external/frankensim
+(cd .external/frankensim && cargo run --manifest-path tools/bootstrap/Cargo.toml)
 ```
 
 *(Note for Windows checkouts: upstream commit `2bfd90e021` contains three stray colon-containing filenames listed in `frankensim.lock`; use `git -c core.protectNTFS=false read-tree --reset HEAD`, mark those three paths `--skip-worktree`, and run `git checkout-index -a -f`. Linux/macOS checkouts work with a plain `git clone`.)*

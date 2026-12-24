@@ -108,7 +108,7 @@ PrismSim aligns with FrankenSim's governing convergence epic (`frankensim-rc-110
 
 ## 6. Upstream Contribution Opportunities
 
-Without modifying local `./frankensim/` or blocking PrismSim's progress, three clean, low-friction contributions naturally emerge for upstream FrankenSim:
+Without modifying local `./.external/frankensim/` or blocking PrismSim's progress, three clean, low-friction contributions naturally emerge for upstream FrankenSim:
 
 1. **Sourced optical glass & polymer `data/matdb/seed-v1/` TSV bundles** with catalog tolerance uncertainties (advancing upstream's glass-optics material expansion).
 2. **Discrete counting samplers (`poisson`, `binomial`, `borel`) for `fs-rand`** (~250 LOC over `fs_rand::Stream`).
