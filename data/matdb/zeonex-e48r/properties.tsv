@@ -1,0 +1,26 @@
+frankensim.matdb-source.v1
+observation	sultanova-2009	ZEONEX E48R cyclo-olefin optical polymer (moulded asphere grade)	Sultanova et al. (2009) 1-term Sellmeier dispersion and Zeon E48R catalog tolerances	Published 1-term Sellmeier dispersion valid 436–1052 nm at 293.15 K with explicit moulding-grade refractive-index tolerance (±0.0010) and strong polymer thermo-optic coefficient (-1.2e-4 / K).
+scalar	b1	sultanova-2009	sellmeier_b1	1.2969	1	constant
+uncertainty	b1	absolute	0.0020	1	0.95	1
+validity	b1	temperature	291.15	295.15	K
+validity	b1	wavelength	436e-9	1052e-9	m
+scalar	c1	sultanova-2009	sellmeier_c1	0.011721	um^2	constant
+uncertainty	c1	relative	0.005	1	0.95	1
+validity	c1	temperature	291.15	295.15	K
+validity	c1	wavelength	436e-9	1052e-9	m
+scalar	nd	sultanova-2009	refractive_index_d	1.53052	1	constant
+uncertainty	nd	absolute	0.0010	1	0.95	1
+validity	nd	temperature	291.15	295.15	K
+validity	nd	wavelength	587.5618e-9	587.5618e-9	m
+scalar	vd	sultanova-2009	abbe_number_d	51.79	1	constant
+uncertainty	vd	relative	0.015	1	0.95	1
+validity	vd	temperature	291.15	295.15	K
+scalar	dn-dt	sultanova-2009	dn_dt_rel_588nm	-1.2e-4	1/K	constant
+uncertainty	dn-dt	absolute	0.1e-4	1/K	0.95	1
+validity	dn-dt	temperature	283.15	333.15	K
+scalar	density	sultanova-2009	density	1010	kg/m3	constant
+uncertainty	density	absolute	10	kg/m3	0.95	1
+validity	density	temperature	293.15	293.15	K
+scalar	cte	sultanova-2009	thermal_expansion_cte	6.0e-5	1/K	constant
+uncertainty	cte	absolute	0.5e-5	1/K	0.95	1
+validity	cte	temperature	273.15	353.15	K

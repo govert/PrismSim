@@ -1,0 +1,18 @@
+frankensim.matdb-manifest.v3
+pack_id	schott-nsf11
+redistribution	permitted	Selected attributed numerical catalog facts and original annotations only; no source document, prose or table layout is redistributed
+citation	SCHOTT AG, N-SF11 Dense Flint Optical Glass Data Sheet (785258.322), standard Step-1 melt tolerances
+license	Attributed-Numerical-Facts-Only-No-Source-Document-License
+source	schott-catalog	properties.tsv	material-tsv-v1
+property	sellmeier_b1	sellmeier-b1	dimensional
+property	sellmeier_b2	sellmeier-b2	dimensional
+property	sellmeier_b3	sellmeier-b3	dimensional
+property	sellmeier_c1	sellmeier-c1	dimensional
+property	sellmeier_c2	sellmeier-c2	dimensional
+property	sellmeier_c3	sellmeier-c3	dimensional
+property	refractive_index_d	refractive-index-d	dimensional
+property	abbe_number_d	abbe-number-d	dimensional
+property	density	density	dimensional
+property	thermal_expansion_cte	thermal-expansion-cte	dimensional
+axis	temperature	temperature	absolute-temperature
+axis	wavelength	wavelength	dimensional

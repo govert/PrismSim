@@ -1,0 +1,15 @@
+frankensim.matdb-manifest.v3
+pack_id	zeonex-e48r
+redistribution	permitted	Selected attributed numerical literature and catalog facts only; no source document, prose or table layout is redistributed
+citation	N. Sultanova, S. Kasarova, and I. Nikolov, Acta Physica Polonica A 116, 585–587 (2009); Zeon Corporation ZEONEX E48R optical cyclo-olefin polymer datasheet
+license	Attributed-Numerical-Facts-Only-No-Source-Document-License
+source	sultanova-2009	properties.tsv	material-tsv-v1
+property	sellmeier_b1	sellmeier-b1	dimensional
+property	sellmeier_c1	sellmeier-c1	dimensional
+property	refractive_index_d	refractive-index-d	dimensional
+property	abbe_number_d	abbe-number-d	dimensional
+property	dn_dt_rel_588nm	dn-dt-rel-588nm	dimensional
+property	density	density	dimensional
+property	thermal_expansion_cte	thermal-expansion-cte	dimensional
+axis	temperature	temperature	absolute-temperature
+axis	wavelength	wavelength	dimensional

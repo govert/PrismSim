@@ -1,0 +1,42 @@
+frankensim.matdb-source.v1
+observation	schott-catalog	SCHOTT N-SF11 dense flint optical glass (785258.322)	SCHOTT Optical Glass Data Sheet catalog dispersion and Step-1 tolerances	Published 3-term Sellmeier dispersion valid 380–2500 nm at 293.15 K with explicit Step-1 refractive-index catalog tolerance (±0.0005) and Abbe tolerance (±0.5%).
+scalar	b1	schott-catalog	sellmeier_b1	1.73759695	1	constant
+uncertainty	b1	absolute	0.0015	1	0.95	1
+validity	b1	temperature	291.15	295.15	K
+validity	b1	wavelength	380e-9	2500e-9	m
+scalar	b2	schott-catalog	sellmeier_b2	0.313747346	1	constant
+uncertainty	b2	absolute	0.0008	1	0.95	1
+validity	b2	temperature	291.15	295.15	K
+validity	b2	wavelength	380e-9	2500e-9	m
+scalar	b3	schott-catalog	sellmeier_b3	1.89878101	1	constant
+uncertainty	b3	absolute	0.0080	1	0.95	1
+validity	b3	temperature	291.15	295.15	K
+validity	b3	wavelength	380e-9	2500e-9	m
+scalar	c1	schott-catalog	sellmeier_c1	0.013188707	um^2	constant
+uncertainty	c1	relative	0.001	1	0.95	1
+validity	c1	temperature	291.15	295.15	K
+validity	c1	wavelength	380e-9	2500e-9	m
+scalar	c2	schott-catalog	sellmeier_c2	0.0623068142	um^2	constant
+uncertainty	c2	relative	0.001	1	0.95	1
+validity	c2	temperature	291.15	295.15	K
+validity	c2	wavelength	380e-9	2500e-9	m
+scalar	c3	schott-catalog	sellmeier_c3	155.23629	um^2	constant
+uncertainty	c3	relative	0.005	1	0.95	1
+validity	c3	temperature	291.15	295.15	K
+validity	c3	wavelength	380e-9	2500e-9	m
+scalar	nd	schott-catalog	refractive_index_d	1.78472	1	constant
+uncertainty	nd	absolute	0.0005	1	0.95	1
+validity	nd	temperature	291.15	295.15	K
+validity	nd	wavelength	587.5618e-9	587.5618e-9	m
+scalar	vd	schott-catalog	abbe_number_d	25.76	1	constant
+uncertainty	vd	relative	0.005	1	0.95	1
+validity	vd	temperature	291.15	295.15	K
+scalar	dn-dt	schott-catalog	dn_dt_rel_588nm	1.13e-5	1/K	constant
+uncertainty	dn-dt	absolute	0.10e-5	1/K	0.95	1
+validity	dn-dt	temperature	293.15	313.15	K
+scalar	density	schott-catalog	density	3220	kg/m3	constant
+uncertainty	density	absolute	20	kg/m3	0.95	1
+validity	density	temperature	293.15	293.15	K
+scalar	cte	schott-catalog	thermal_expansion_cte	8.5e-6	1/K	constant
+uncertainty	cte	absolute	0.3e-6	1/K	0.95	1
+validity	cte	temperature	243.15	343.15	K

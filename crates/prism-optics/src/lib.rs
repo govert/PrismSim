@@ -14,6 +14,7 @@
 //!   extinction (`exp(-2 κ R)`), homogeneous single-scatter dust lidar return,
 //!   and optional internal `t_0` reference tap superposition.
 
+pub mod glass;
 mod upstream_bridge;
 
 use core::fmt;
@@ -43,6 +44,8 @@ pub enum OpticsError {
     ObscurationExceedsAperture,
     /// Propagated error from [`prism_core`].
     Core(CoreError),
+    /// Error surfaced by an upstream FrankenSim kernel or data loader.
+    Upstream(String),
 }
 
 impl fmt::Display for OpticsError {
@@ -59,6 +62,7 @@ impl fmt::Display for OpticsError {
                 )
             }
             Self::Core(err) => write!(f, "core error: {err}"),
+            Self::Upstream(msg) => write!(f, "upstream optics error: {msg}"),
         }
     }
 }

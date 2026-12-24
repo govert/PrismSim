@@ -36,9 +36,13 @@ prism-acq = { path = "crates/prism-acq" }
 prism-optics = { path = "crates/prism-optics" }
 
 # Upstream FrankenSim crates (untouched local checkout under .external/frankensim/)
+fs-alloc = { path = ".external/frankensim/crates/fs-alloc" }
+fs-asbuilt = { path = ".external/frankensim/crates/fs-asbuilt" }
 fs-blake3 = { path = ".external/frankensim/crates/fs-blake3" }
 fs-evidence = { path = ".external/frankensim/crates/fs-evidence" }
+fs-exec = { path = ".external/frankensim/crates/fs-exec" }
 fs-fft = { path = ".external/frankensim/crates/fs-fft" }
+fs-geom = { path = ".external/frankensim/crates/fs-geom" }
 fs-io = { path = ".external/frankensim/crates/fs-io" }
 fs-math = { path = ".external/frankensim/crates/fs-math" }
 fs-qty = { path = ".external/frankensim/crates/fs-qty" }

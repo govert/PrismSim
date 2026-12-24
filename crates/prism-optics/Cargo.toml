@@ -11,7 +11,11 @@ description = "Time-resolved active optical transport, non-axisymmetric TX->RX o
 layer = "L5"
 
 [dependencies]
+fs-alloc = { workspace = true }
+fs-asbuilt = { workspace = true }
 fs-evidence = { workspace = true }
+fs-exec = { workspace = true }
+fs-geom = { workspace = true }
 fs-math = { workspace = true }
 fs-qty = { workspace = true }
 fs-rand = { workspace = true }
