@@ -15,8 +15,10 @@
 //!   and optional internal `t_0` reference tap superposition.
 
 pub mod asbuilt;
+pub mod filter;
 pub mod glass;
 pub mod sequential_overlap;
+pub mod speckle;
 mod upstream_bridge;
 
 use core::fmt;
