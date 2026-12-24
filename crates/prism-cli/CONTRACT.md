@@ -3,16 +3,17 @@
 ## Purpose and layer
 Top-level runnable `prism` command-line driver for PrismSim. Orchestrates
 L5 optical transport (`prism-optics`), L1 data contracts (`prism-core`), L3
-photodetection (`prism-photodet` Campbell/FFT-CF + optional event-MC auditor),
-and L3 acquisition (`prism-acq` wideband AFE + imperfect ADC + bit-exact
-dual-bank Vernier accumulator) via `prism run`, `prism optics`, and
-`prism rtl-vectors`. Subsequent slices add `prism safety`, `prism sensitivity`,
+imperfect emitters & advisory safety (`prism-emit`), L3 photodetection
+(`prism-photodet` Campbell/FFT-CF + optional event-MC auditor), and L3
+acquisition (`prism-acq` wideband AFE + imperfect ADC + bit-exact dual-bank
+Vernier accumulator) via `prism run`, `prism optics`, `prism safety`, and
+`prism rtl-vectors`. Subsequent slices add `prism sensitivity`,
 `prism next-experiment`, `prism toleralloc`, `prism trade-space`,
 `prism monitor`, `prism blind-score`, and `prism verify-package`.
 
-Layer: `L6` (HELM). Runtime dependencies: `prism-core` (`L1`), `prism-photodet`
-(`L3`), `prism-acq` (`L3`), `prism-optics` (`L5`), `fs-qty` (`UTIL`),
-`fs-evidence` (`UTIL`), `fs-io` (`L2`).
+Layer: `L6` (HELM). Runtime dependencies: `prism-core` (`L1`), `prism-emit`
+(`L3`), `prism-photodet` (`L3`), `prism-acq` (`L3`), `prism-optics` (`L5`),
+`fs-qty` (`UTIL`), `fs-evidence` (`UTIL`), `fs-io` (`L2`).
 
 ## Public types and semantics
 - Binary `prism` with subcommands:
@@ -24,6 +25,10 @@ Layer: `L6` (HELM). Runtime dependencies: `prism-core` (`L1`), `prism-photodet`
     `SequentialLens` 3D overlap `O(R)`, `fs-asbuilt` 2D/3D carrier alignment,
     bandpass filter OOB NIR leakage & Airy Fresnel, and frozen diffuser speckle
     audit, emitting a deterministic JSON report with explicit `no_claim` framing.
+  - `prism safety [OPTIONS]` — executes the Slice 3 `fs-phs` passive RLC pulser
+    discharge, electro-thermal/chirp diode emission, multi-stress Weibull wear-out
+    + COD empirical-wall check, and advisory IEC 60825-1:2014 & IEC 60079-28
+    single-fault safety matrix.
   - `prism rtl-vectors [OPTIONS]` — emits deterministic quarantined
     (`ADPT-2026-07`) dual-bank Vernier verification vectors for out-of-process
     HDL cross-checks.
@@ -64,6 +69,9 @@ None.
   audit execution, and explicit `no_claim` framing.
 - End-to-end deterministic `prism optics` test verifying Slice 2 schema,
   `fs-asbuilt` R8 noise-screen & clearance reporting, and explicit `no_claim`.
+- End-to-end deterministic `prism safety` test + cross-crate electro-thermal
+  causal ablation test (`prism-emit` -> `prism-optics` filter detuning +
+  `prism-photodet` `V_br(T)` shift).
 - Deterministic `prism rtl-vectors` test verifying `ADPT-2026-07` quarantine
   framing and exact `63`-shot Vernier metadata.
 

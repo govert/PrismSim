@@ -13,6 +13,7 @@
 //! - `prism version` / `prism --help`: prints version and usage information.
 
 mod optics_cmd;
+mod safety_cmd;
 mod upstream_bridge;
 
 use prism_acq::{
@@ -544,9 +545,18 @@ fn print_help() {
          COMMANDS:\n  \
          run          Run the Slice 1 deterministic photon-to-accumulator spine\n  \
          optics       Run the Slice 2 real-glass overlap, as-built, filter OOB & speckle audit\n  \
+         safety       Run the Slice 3 fs-phs pulser, emitter aging & advisory IEC safety matrix\n  \
          rtl-vectors  Emit quarantined ADPT-2026-07 dual-bank Vernier RTL vectors\n  \
          version      Print PrismSim crate versions\n  \
          help         Show this help message\n\n\
+         SAFETY OPTIONS:\n  \
+         --diode <658nm|905nm>     Generic diode preset (default 658nm)\n  \
+         --v-charge <f64>          Pulser capacitor charge voltage V (default 14.0)\n  \
+         --prf-hz <f64>            Pulse repetition frequency Hz (default 25000.0)\n  \
+         --temp-c <f64>            Ambient temperature °C (default 25.0)\n  \
+         --mission-hours <f64>     Mission lifetime evaluation hours (default 5000.0)\n  \
+         --cw-fault-mw <f64>       Stuck-on CW single-fault clamp mW (default 12.0)\n  \
+         --ex-class <t4|t6>        IEC 60079-28 op-is temperature class (default t6)\n\n\
          OPTICS OPTIONS:\n  \
          --lens <achromat|zeonex>  Optical prescription (default achromat)\n  \
          --stop <circular|keyhole> Field stop geometry (default keyhole)\n  \
@@ -597,6 +607,18 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        "safety" => match safety_cmd::parse_safety_options(&args[1..])
+            .and_then(|o| safety_cmd::run_slice3_safety_json(&o))
+        {
+            Ok(json) => {
+                println!("{json}");
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("prism safety failed: {err}");
+                ExitCode::FAILURE
+            }
+        },
         "rtl-vectors" => match run_rtl_vectors_json(&args[1..]) {
             Ok(json) => {
                 println!("{json}");
@@ -609,9 +631,10 @@ fn main() -> ExitCode {
         },
         "version" | "--version" | "-V" => {
             println!(
-                "prism-cli {} (core={}, optics={}, photodet={}, acq={})",
+                "prism-cli {} (core={}, emit={}, optics={}, photodet={}, acq={})",
                 env!("CARGO_PKG_VERSION"),
                 prism_core::VERSION,
+                prism_emit::VERSION,
                 prism_optics::VERSION,
                 prism_photodet::VERSION,
                 prism_acq::VERSION,
@@ -691,5 +714,61 @@ mod tests {
         assert!(a.contains("\"asbuilt_keyhole_within_clearance\": false"));
         assert!(a.contains("\"asbuilt_circular_within_clearance\": true"));
         assert!(a.contains("\"no_claim\""));
+    }
+
+    #[test]
+    fn slice3_safety_command_is_deterministic_and_cross_crate_thermal_ablation_is_causal() {
+        let opts = safety_cmd::SafetyOptions::default();
+        let a = safety_cmd::run_slice3_safety_json(&opts).expect("safety a");
+        let b = safety_cmd::run_slice3_safety_json(&opts).expect("safety b");
+        assert_eq!(a, b);
+        assert!(a.contains("\"schema\": \"prismsim.slice3.safety.v1\""));
+        assert!(a.contains("\"evidence_regime\": \"no-useful-bound\""));
+        assert!(a.contains("unmodeled-nanosecond-cod-empirical-wall"));
+        assert!(a.contains("\"no_claim\""));
+
+        // Causal cross-crate electro-thermal ablation: heating emitter + optics + SiPM
+        // from 20 C to 65 C red-shifts the 658 nm diode line across a narrow 10 nm
+        // bandpass filter (prism-emit -> prism-optics) AND shifts SiPM V_br(T) reducing
+        // overvoltage & PDE (prism-photodet).
+        let pulser = prism_emit::pulser::PulserCircuitSpec {
+            storage_capacitance_f: 0.6e-9,
+            loop_inductance_h: 1.5e-9,
+            loop_resistance_ohm: 2.2,
+            charge_voltage_v: 14.0,
+            diode_forward_drop_v: 2.2,
+            dt_s: 0.05e-9,
+            step_count: 400,
+        };
+        let diode = prism_emit::pulser::LaserDiodeSpec::red_658nm_generic();
+        let cold_pulse =
+            prism_emit::pulser::simulate_emitted_pulse(&pulser, &diode, 293.15, 25_000.0, 0.0)
+                .expect("cold pulse");
+        let hot_pulse =
+            prism_emit::pulser::simulate_emitted_pulse(&pulser, &diode, 338.15, 25_000.0, 0.0)
+                .expect("hot pulse");
+
+        let filter = prism_optics::filter::BandpassFilterCard {
+            center_wavelength_m: 658.0e-9,
+            fwhm_m: 10.0e-9,
+            peak_transmittance: 0.88,
+            effective_index: 1.95,
+            super_gaussian_order: 2.5,
+            blocking_od_vis: 4.0,
+            blocking_od_nir: 4.0,
+            blocking_cutoff_m: 900.0e-9,
+        };
+        let t_cold = filter.transmittance(cold_pulse.line_spectrum.effective_center_m(), 0.0);
+        let t_hot = filter.transmittance(hot_pulse.line_spectrum.effective_center_m(), 0.0);
+        assert!(
+            t_hot < 0.25 * t_cold,
+            "expected thermal diode red-shift to detune 10 nm bandpass filter: t_cold={t_cold:.4}, t_hot={t_hot:.4}"
+        );
+
+        let (_, _, sipm, _, _) = default_specs(&RunOptions::default());
+        let op_cold = sipm.solve_operating_point(293.15, 0.0).expect("sipm cold");
+        let op_hot = sipm.solve_operating_point(338.15, 0.0).expect("sipm hot");
+        assert!(op_hot.v_ov_effective_v < op_cold.v_ov_effective_v);
+        assert!(op_hot.pde < op_cold.pde);
     }
 }

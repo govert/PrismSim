@@ -42,7 +42,7 @@ Product-specific verticals live in separate downstream repositories that depend 
 
 ## Status
 
-**Architecture v2 ratified (December 2026); Slice 1 (Deterministic Photon-to-Accumulator Spine) and Slice 2 (Real Glass, Imperfect Optics, As-Built Alignment, Slot Diffraction & Speckle) complete and verified green.** Next: Slice 3 (Imperfect Emitter, `fs-phs` Pulser, Degradation Kinetics & Advisory Laser Safety — `prism-emit`).
+**Architecture v2 ratified (December 2026); Slices 1–3 complete and verified green** (Slice 1: Photon-to-Accumulator Spine; Slice 2: Real Glass, `SequentialLens` 3D Overlap, `fs-asbuilt` Alignment, Filter OOB Leakage & Diffuser Speckle; Slice 3: `prism-emit` `fs-phs` Passive RLC Pulser, Electro-Thermal/Chirp Diode, Multi-Stress Degradation & Advisory IEC 60825-1 / IEC 60079-28 Safety Matrix). Next: Slice 4 (Granular Hapke BRDF, Participating Dust, `StrayLedger` & Multiple-Scatter MC Falsifier).
 
 ## Local Upstream Checkout
 
