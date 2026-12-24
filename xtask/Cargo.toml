@@ -1,0 +1,17 @@
+[package]
+name = "prism-xtask"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+description = "PrismSim repository policy checks: layer discipline, dependency policy, prism-* prefix, contracts, verdict guards, reachability, matdb uncertainty, and upstream sync."
+
+[package.metadata.frankensim]
+layer = "TOOL"
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -1,0 +1,23 @@
+[package]
+name = "prism-acq"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Wideband AFE, N-bit ADC quantization/INL/jitter, bit-exact integer equivalent-time vernier accumulators, and quarantined ADPT-2026-07 RTL vector I/O."
+
+[package.metadata.frankensim]
+layer = "L3"
+
+[dependencies]
+fs-evidence = { workspace = true }
+fs-fft = { workspace = true }
+fs-io = { workspace = true }
+fs-math = { workspace = true }
+fs-qty = { workspace = true }
+fs-rand = { workspace = true }
+prism-core = { workspace = true }
+
+[lints]
+workspace = true

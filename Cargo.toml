@@ -1,0 +1,83 @@
+[workspace]
+resolver = "3"
+exclude = [
+    ".external",
+    ".external/asupersync",
+    ".external/franken_networkx",
+    ".external/franken_numpy",
+    ".external/frankenpandas",
+    ".external/frankenscipy",
+    ".external/frankensim",
+    ".external/frankensqlite",
+    ".external/frankentorch",
+]
+members = [
+    "crates/prism-core",
+    "crates/prism-photodet",
+    "crates/prism-acq",
+    "crates/prism-optics",
+    "crates/prism-cli",
+    "xtask",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+# MIT with the OpenAI/Anthropic rider (matching upstream FrankenSim).
+license-file = "LICENSE"
+repository = "https://github.com/govert/PrismSim"
+authors = ["PrismSim contributors"]
+
+[workspace.dependencies]
+# Pack-internal crates
+prism-core = { path = "crates/prism-core" }
+prism-photodet = { path = "crates/prism-photodet" }
+prism-acq = { path = "crates/prism-acq" }
+prism-optics = { path = "crates/prism-optics" }
+
+# Upstream FrankenSim crates (untouched local checkout under .external/frankensim/)
+fs-blake3 = { path = ".external/frankensim/crates/fs-blake3" }
+fs-evidence = { path = ".external/frankensim/crates/fs-evidence" }
+fs-fft = { path = ".external/frankensim/crates/fs-fft" }
+fs-io = { path = ".external/frankensim/crates/fs-io" }
+fs-math = { path = ".external/frankensim/crates/fs-math" }
+fs-qty = { path = ".external/frankensim/crates/fs-qty" }
+fs-rand = { path = ".external/frankensim/crates/fs-rand" }
+# Minimal feature set per docs/ARCHITECTURE.md §2 (avoids fs-lbm/fs-solid/fs-conduction).
+fs-render = { path = ".external/frankensim/crates/fs-render", default-features = false, features = ["chart-backends", "tracer", "volumes"] }
+
+# Mirror upstream FrankenSim's constellation patch so transitive crates resolve
+# to the pinned local sibling checkout under .external/.
+[patch.crates-io]
+asupersync = { path = ".external/asupersync" }
+
+# Match upstream FrankenSim's lint policy (Decalogue P1: deny(unsafe_code)).
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Deliberate numerical-kernel exceptions matching upstream FrankenSim.
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+neg_cmp_op_on_partial_ord = "allow"
+manual_midpoint = "allow"
+similar_names = "allow"
+many_single_char_names = "allow"
+unreadable_literal = "allow"
+doc_markdown = "allow"
+missing_panics_doc = "allow"
+missing_errors_doc = "allow"
+module_name_repetitions = "allow"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+debug = "line-tables-only"
+
+[profile.bench]
+inherits = "release"

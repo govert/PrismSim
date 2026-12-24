@@ -1,0 +1,22 @@
+[package]
+name = "prism-photodet"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "2D microcell SiPM/SPAD/APD/PIN photodetection, Campbell and FFT characteristic-function propagation, and per-cell event Monte Carlo auditing."
+
+[package.metadata.frankensim]
+layer = "L3"
+
+[dependencies]
+fs-evidence = { workspace = true }
+fs-fft = { workspace = true }
+fs-math = { workspace = true }
+fs-qty = { workspace = true }
+fs-rand = { workspace = true }
+prism-core = { workspace = true }
+
+[lints]
+workspace = true

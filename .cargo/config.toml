@@ -1,0 +1,14 @@
+# PrismSim Cargo configuration.
+#
+# Upstream fs-la/build.rs requires either a depgraph receipt or an explicit
+# development salt; match FrankenSim's fail-closed contract without touching
+# .external/frankensim/.
+[env]
+FRANKENSIM_DEPGRAPH_SALT = "prismsim-workspace-dev-v1"
+
+[build]
+# Cap parallel build jobs to respect 0-swap hosts (also honor CARGO_BUILD_JOBS=4).
+jobs = 4
+
+[alias]
+xtask = "run -p prism-xtask --"

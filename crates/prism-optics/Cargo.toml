@@ -1,0 +1,22 @@
+[package]
+name = "prism-optics"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Time-resolved active optical transport, non-axisymmetric TX->RX overlap, beam clipping, diffuser speckle, granular BRDF, and StrayLedger over fs-render."
+
+[package.metadata.frankensim]
+layer = "L5"
+
+[dependencies]
+fs-evidence = { workspace = true }
+fs-math = { workspace = true }
+fs-qty = { workspace = true }
+fs-rand = { workspace = true }
+fs-render = { workspace = true }
+prism-core = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,27 @@
+[package]
+name = "prism-cli"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Runnable `prism` CLI binary orchestrating PrismSim optical, photodetection, acquisition, and UQ/validation workflows."
+
+[package.metadata.frankensim]
+layer = "L6"
+
+[[bin]]
+name = "prism"
+path = "src/main.rs"
+
+[dependencies]
+fs-evidence = { workspace = true }
+fs-io = { workspace = true }
+fs-qty = { workspace = true }
+prism-acq = { workspace = true }
+prism-core = { workspace = true }
+prism-optics = { workspace = true }
+prism-photodet = { workspace = true }
+
+[lints]
+workspace = true
