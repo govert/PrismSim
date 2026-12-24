@@ -1,8 +1,23 @@
 //! `prism-photodet` — L3 photodetection models for PrismSim.
 //!
-//! Maps [`prism_core::TimeResolvedIrradiance`] to detector avalanche statistics
-//! and photocurrent traces. Slice 1 scaffolds the linear expected-current spine
-//! ahead of Campbell/FFT-CF propagation and per-cell event-MC auditing.
+//! Provides:
+//! - [`model`]: physical 2D microcell SiPM/SPAD model (`V_br(T)`, `V_ov` laws,
+//!   series-resistor anode droop, and exact short-pulse saturation / first-arrival walk).
+//! - [`campbell`]: exact `[S]` Campbell cumulants and [`fs_fft`]-backed characteristic
+//!   function inversion (`FFT-CF`) for rail-clipped and non-Gaussian regimes.
+//! - [`mc_auditor`]: independent `[F]` Philox-keyed per-cell event Monte Carlo auditor
+//!   with cell recovery memory, Borel prompt crosstalk, and Hawkes afterpulsing.
+
+pub mod campbell;
+pub mod mc_auditor;
+pub mod model;
+
+pub use campbell::{
+    CampbellMoments, ClippedMoments, FftCfDistribution, borel_pmf_table, borel_raw_moments,
+    campbell_cumulants, gaussian_impulse_kernel, invert_bin_fft_cf,
+};
+pub use mc_auditor::{EventMcAuditReport, EventMcConfig, run_event_mc_audit};
+pub use model::{SipmOperatingPoint, SipmSpec, saturate_short_pulse_bins};
 
 use core::fmt;
 use prism_core::{Avalanches, TimeResolvedIrradiance};
@@ -37,7 +52,7 @@ impl fmt::Display for PhotodetError {
 
 impl std::error::Error for PhotodetError {}
 
-/// Validated photodetector specification for Slice 1 linear-spine scaffolding.
+/// Validated photodetector specification for linear mean-field expected-current mode.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DetectorSpec {
     /// Photon detection efficiency in `[0, 1]`.
@@ -103,7 +118,7 @@ impl DetectorCurrentTrace {
     }
 }
 
-/// Evaluate the deterministic linear-mode expected current spine for Slice 1.
+/// Evaluate the deterministic linear-mode expected current spine.
 pub fn simulate_expected_current(
     irradiance: &TimeResolvedIrradiance,
     spec: &DetectorSpec,
@@ -125,6 +140,21 @@ pub fn simulate_expected_current(
         mean_avalanches,
         current_a,
     })
+}
+
+/// Convert an incident [`TimeResolvedIrradiance`] into primary per-bin photoelectron
+/// expectations for a solved [`SipmOperatingPoint`], including steady dark counts.
+#[must_use]
+pub fn primary_photoelectrons_per_bin(
+    irradiance: &TimeResolvedIrradiance,
+    op: &SipmOperatingPoint,
+) -> Vec<f64> {
+    let dt_s = irradiance.dt().value();
+    let dark = op.dcr_hz * dt_s;
+    let eff_pde = op.pde * op.steady_active_cell_fraction;
+    (0..irradiance.len())
+        .map(|i| eff_pde * irradiance.bin_mean_photons(i).0 + dark)
+        .collect()
 }
 
 #[cfg(test)]
