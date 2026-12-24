@@ -4,12 +4,16 @@
 Active electro-optical transport for PrismSim built directly on upstream
 FrankenSim's `fs-render` (with minimal features `["chart-backends", "tracer",
 "volumes"]`), without duplicating lens geometry, raytracing, or dispersion
-owners. Slice 1 scaffolds the thin-lens + semi-analytic single-scatter
-time-of-flight lidar equation emitting `prism_core::TimeResolvedIrradiance`.
-Slices 2 and 4 extend this crate with real-glass sequential overlap, filter
-out-of-band leakage, coherent diffuser speckle, Hapke granular BRDF,
-`EmpiricalDust`, `StrayLedger`, and a control-variate multiple-scatter MC
-falsifier.
+owners. Slice 1 implements paraxial thin-lens receiver radiometry (effective
+aperture minus central obscuration, field-stop FOV solid angle, encircled
+energy), symmetric Gaussian and asymmetric Exponentially-Modified Gaussian
+(EMG) TX pulse shapes, air group-index round-trip timing, two-way Beer–Lambert
+extinction and homogeneous single-scatter foreground dust, internal `t_0`
+reference tap superposition, and ambient background flux into
+`prism_core::TimeResolvedIrradiance`. Slices 2 and 4 extend this crate with
+real-glass sequential overlap, `fs-asbuilt` pose covariance, measured PSF
+stack synthesis, filter OOB leakage, coherent diffuser speckle, Hapke granular
+BRDF, `StrayLedger`, and control-variate multiple-scatter MC falsifiers.
 
 Layer: `L5` (LUMEN, sibling to L4 ASCENT — must never depend on L4).
 Runtime dependencies: `prism-core` (`L1`), `fs-qty` (`UTIL`), `fs-evidence`
@@ -17,35 +21,38 @@ Runtime dependencies: `prism-core` (`L1`), `fs-qty` (`UTIL`), `fs-evidence`
 features).
 
 ## Public types and semantics
-- `VERSION` — crate version string for provenance stamping.
-- `SingleScatterSpec` — validated Slice 1 thin-lens + diffuse-target
-  time-of-flight lidar equation inputs (pulse energy, pulse FWHM, wavelength,
-  target range, Lambertian reflectance, receiver aperture area, optical
-  transmittance, and time grid).
+- `VERSION`, `STANDARD_AIR_GROUP_INDEX` — crate version and standard air group index.
+- `PulseShape` (`Gaussian`, `Emg`) — exact unit-integral temporal pulse density
+  evaluated via `fs_math::det`.
+- `ThinLensHead` — paraxial receiver aperture, optional central obscuration,
+  field-stop solid angle, encircled energy, and continuous ambient background
+  radiometry (`ambient_background_power_w`).
+- `ActiveLidarScene` — complete Slice 1 transient ToF scene combining target
+  return, `t_0` tap, Beer–Lambert extinction + homogeneous single-scatter dust,
+  and ambient background.
+- `SingleScatterSpec`, `simulate_single_scatter_return` — minimal clear-air
+  single-scatter lidar helper.
 - `OpticsError` — structured refusal for non-physical or non-finite inputs.
-- `simulate_single_scatter_return` — evaluates the closed-form time-resolved
-  return waveform `P_rx(t) = P_tx(t - 2R/c) * T_opt * (rho / pi) * (A_rx / R^2)`
-  over a discrete uniform grid, returning `prism_core::TimeResolvedIrradiance`.
 - `upstream_bridge` (internal module) — isolates medium-velocity `fs-render`
   touchpoints so upstream API evolution stays localized.
 
 ## Invariants
-- All physical inputs are finite and within domain (`pulse_energy_j > 0`,
-  `pulse_fwhm_s > 0`, `wavelength_m > 0`, `target_range_m > 0`,
-  `0 <= target_reflectance <= 1`, `rx_aperture_area_m2 > 0`,
-  `0 <= optical_transmittance <= 1`, `dt_s > 0`, `bin_count >= 1`).
-- Energy conservation: when the time window fully brackets the delayed Gaussian
-  pulse (`t_peak = 2R/c`), integrated received energy matches the analytic
-  radiometric lidar equation `E_tx * T_opt * (rho / pi) * (A_rx / R^2)`.
+- All physical inputs are validated finite and within physical bounds; central
+  obscuration diameter must be strictly less than receiver aperture diameter.
+- `PulseShape::Gaussian` and `PulseShape::Emg` integrate to `1.0`; EMG mean
+  shift equals `+tail_tau_s`.
+- Clear-air integrated target energy matches the closed-form radiometric lidar
+  equation `E_tx * T_opt * EE * (rho / pi) * (A_rx / R^2) * exp(-2 kappa R)`.
+- Round-trip target arrival equals `2 * n_group * R / c`.
 - All upstream `fs-render` calls pass through `upstream_bridge`.
 
 ## Error model
 Fallible APIs return `Result<_, OpticsError>` without panicking on invalid
-optical parameters or `prism_core::CoreError` propagation.
+optical parameters, invalid obscuration geometry, or `prism_core::CoreError`
+propagation.
 
 ## Determinism class
-Strict deterministic (`D0`) for the semi-analytic single-scatter transport
-mode using `fs-math` deterministic transcendental functions.
+Strict deterministic (`D0`) using `fs-math::det` transcendentals.
 
 ## Cancellation behavior
 Synchronous and linear in `bin_count`; no blocking I/O.
@@ -58,15 +65,16 @@ None in Slice 1 (`fs-render` is consumed with `default-features = false` and
 minimal features `["chart-backends", "tracer", "volumes"]`).
 
 ## Conformance tests
-- Closed-form radiometric lidar-equation energy conservation test (analytic
-  `E_rx = E_tx * T_opt * (rho / pi) * (A_rx / R^2)` vs integrated waveform).
-- Round-trip time-of-flight peak arrival check (`t_peak == 2R / c` within one
-  time bin).
-- Upstream `fs-render` bridge smoke test confirming Lambertian hemispherical
-  furnace invariant via `upstream_bridge`.
+- Closed-form radiometric lidar-equation energy conservation (`rel_err < 1e-6`)
+  and round-trip ToF peak arrival check.
+- EMG pulse unit-area conservation (`< 1e-5`) and exact `+tail_tau_s` mean shift.
+- Air group-index delay delta (`92.06 ps` at `50 m`), Beer–Lambert extinction,
+  `t_0` tap, and ambient background superposition check.
+- Upstream `fs-render` bridge test confirming `Lambertian::furnace_radiance`
+  conservation.
 
 ## No-claim boundaries
-- Slice 1 thin-lens single-scatter mode assumes coaxial unity overlap
-  (`O(R) = 1`), clear atmosphere (`kappa = 0`), Lambertian flat target, and no
-  stray light; non-axisymmetric overlap, dust extinction, multiple scattering,
-  and speckle are explicitly excluded until Slices 2 and 4.
+- Slice 1 single-scatter transport uses paraxial thin-lens geometry and
+  homogeneous single-scatter dust only; non-axisymmetric obstruction/keyhole
+  overlap, lens aberrations, coherent speckle, granular Hapke BRDF, and
+  multiple-scatter MC falsifiers arrive in Slices 2 and 4.
