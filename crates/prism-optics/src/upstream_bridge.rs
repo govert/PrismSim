@@ -184,7 +184,6 @@ impl BridgedLens {
 }
 
 /// 2D rigid registration result bridged from `fs-asbuilt`.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct BridgedRegistration2d {
     pub(crate) rotation_rad: f64,
@@ -196,7 +195,6 @@ pub(crate) struct BridgedRegistration2d {
 
 /// Solve a 2D rigid registration via `fs_asbuilt::register` and evaluate the
 /// explicit R8 noise screen (`fs_asbuilt::well_posed`).
-#[allow(dead_code)]
 pub(crate) fn register_2d_rigid(
     correspondences: &[([f64; 2], [f64; 2])],
     deviation_under_review_m: f64,
@@ -224,7 +222,6 @@ pub(crate) fn register_2d_rigid(
 }
 
 /// 3D rigid Kabsch registration result bridged from `fs-asbuilt::rigid3`.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct BridgedRegistration3d {
     pub(crate) rotation: [[f64; 3]; 3],
@@ -235,7 +232,6 @@ pub(crate) struct BridgedRegistration3d {
 }
 
 /// Solve a 3D rigid Kabsch registration via `fs_asbuilt::rigid3::register3`.
-#[allow(dead_code)]
 pub(crate) fn register_3d_rigid(
     correspondences: &[([f64; 3], [f64; 3])],
 ) -> Result<BridgedRegistration3d, OpticsError> {

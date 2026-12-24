@@ -14,6 +14,7 @@
 //!   extinction (`exp(-2 κ R)`), homogeneous single-scatter dust lidar return,
 //!   and optional internal `t_0` reference tap superposition.
 
+pub mod asbuilt;
 pub mod glass;
 pub mod sequential_overlap;
 mod upstream_bridge;
