@@ -1,0 +1,20 @@
+PrismSim — Third-Party Attribution & Non-Affiliation Notice
+===========================================================
+
+PrismSim is an independent, unofficial optical and active-sensing extension
+pack built on top of FrankenSim. It is not affiliated with, sponsored by, or
+endorsed by Jeffrey Emanuel.
+
+Upstream Dependency
+-------------------
+
+FrankenSim
+  Repository: https://github.com/Dicklesworthstone/frankensim
+  Copyright:  Copyright (c) 2026 Jeffrey Emanuel
+  License:    MIT License (with OpenAI/Anthropic Rider)
+              Full text preserved verbatim in LICENSE-FRANKENSIM.
+
+PrismSim consumes a pinned FrankenSim revision read-only through its public
+crate APIs and contracts. Any portions of this repository that constitute
+derivative works of FrankenSim remain subject to Jeffrey Emanuel's unmodified
+OpenAI/Anthropic Rider in LICENSE-FRANKENSIM.

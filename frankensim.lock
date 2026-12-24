@@ -1,0 +1,15 @@
+# Upstream FrankenSim pin for PrismSim
+# Bump deliberately at phase exits; never edit ./frankensim/ locally.
+schema = "prismsim-frankensim-lock-v1"
+repository = "https://github.com/Dicklesworthstone/frankensim.git"
+commit = "2bfd90e021d4349be462f02c6ffe8cd883f02e07"
+toolchain = "nightly-2026-07-06"
+constellation_lock_sha256 = "2e2a0199dd8f9dcd78c7cdb2dcde969eeafaa46d1f647b3bd7db11731e1bdc1e"
+
+# Three stray colon-containing filenames exist in upstream HEAD at this commit
+# and cannot be written on Windows NTFS; skip-worktree them on Windows checkouts.
+windows_skip_worktree = [
+  "crates/fs-evidence/src/vv/model.rs:6150-6230",
+  "crates/fs-vvreg/src/corpus.rs:800-845",
+  "crates/fs-wakeref/src/lib.rs:255-265",
+]

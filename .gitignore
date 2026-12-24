@@ -1,0 +1,23 @@
+# Pinned upstream FrankenSim checkout (materialised locally, never committed)
+/frankensim/
+/.external/
+
+# Rust build artifacts
+/target/
+**/target/
+Cargo.lock
+
+# Local ledgers, sidecars and scratch outputs
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+/.tmp/
+/out/
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
