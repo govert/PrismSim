@@ -22,7 +22,6 @@ pub(crate) fn lambertian_brdf_sr_inv(albedo: f64) -> f64 {
 }
 
 /// Run a deterministic local closure under a clock-free [`fs_exec::Cx`].
-#[allow(dead_code)]
 pub(crate) fn with_local_cx<T>(seed: u64, kernel_id: u64, f: impl FnOnce(&Cx<'_>) -> T) -> T {
     let gate = CancelGate::new_clock_free();
     let pool = ArenaPool::new(ArenaConfig::default());
@@ -76,7 +75,6 @@ impl BridgedGlass {
             .map_err(|err| OpticsError::Upstream(format!("Sellmeier group_index failed: {err:?}")))
     }
 
-    #[allow(dead_code)]
     #[must_use]
     pub(crate) const fn dielectric(self) -> DielectricGlass {
         self.glass
@@ -84,7 +82,6 @@ impl BridgedGlass {
 }
 
 /// Surface description passed into the upstream `SequentialLens` builder.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct BridgedSurface {
     pub(crate) vertex_z_m: f64,
@@ -96,7 +93,6 @@ pub(crate) struct BridgedSurface {
 }
 
 /// Traced scene-side ray returned by [`BridgedLens::trace_sensor_rays`].
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct TracedSceneRay {
     pub(crate) origin: [f64; 3],
@@ -106,13 +102,11 @@ pub(crate) struct TracedSceneRay {
 }
 
 /// Wrapper over upstream [`fs_render::camera::SequentialLens`].
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct BridgedLens {
     inner: SequentialLens,
 }
 
-#[allow(dead_code)]
 impl BridgedLens {
     pub(crate) fn try_new(
         reference_wavelength_nm: f64,
