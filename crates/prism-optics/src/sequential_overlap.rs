@@ -288,40 +288,52 @@ impl SequentialLensPrescription {
         let c1 = 20.6;
         let c2 = -44.0;
 
-        // First construct at a nominal trial back focal length to read exact BFL.
-        let z0_trial = 0.048 + sensor_defocus_m;
-        let surfaces = [
-            BridgedSurface {
-                vertex_z_m: z0_trial,
-                curvature_per_m: c0,
-                conic_constant: 0.0,
-                even_coefficients: [0.0; 7],
-                clear_radius_m,
-                medium_after: Some(flint),
-            },
-            BridgedSurface {
-                vertex_z_m: z0_trial + t_flint,
-                curvature_per_m: c1,
-                conic_constant: 0.0,
-                even_coefficients: [0.0; 7],
-                clear_radius_m: front_clear_radius_m,
-                medium_after: Some(crown),
-            },
-            BridgedSurface {
-                vertex_z_m: z0_trial + t_flint + t_crown,
-                curvature_per_m: c2,
-                conic_constant: 0.0,
-                even_coefficients: [0.0; 7],
-                clear_radius_m: front_clear_radius_m,
-                medium_after: None,
-            },
-        ];
-        let lens = BridgedLens::try_new(658.0, &surfaces)?;
+        // Compute exact paraxial BFL from a trial placement so sensor_defocus_m = 0
+        // focuses the doublet at ~50 m (hyperfocal) at 658 nm.
+        let build_surfaces = |z0: f64| {
+            [
+                BridgedSurface {
+                    vertex_z_m: z0,
+                    curvature_per_m: c0,
+                    conic_constant: 0.0,
+                    even_coefficients: [0.0; 7],
+                    clear_radius_m,
+                    medium_after: Some(flint),
+                },
+                BridgedSurface {
+                    vertex_z_m: z0 + t_flint,
+                    curvature_per_m: c1,
+                    conic_constant: 0.0,
+                    even_coefficients: [0.0; 7],
+                    clear_radius_m: front_clear_radius_m,
+                    medium_after: Some(crown),
+                },
+                BridgedSurface {
+                    vertex_z_m: z0 + t_flint + t_crown,
+                    curvature_per_m: c2,
+                    conic_constant: 0.0,
+                    even_coefficients: [0.0; 7],
+                    clear_radius_m: front_clear_radius_m,
+                    medium_after: None,
+                },
+            ]
+        };
+        let mut z0 = 0.048;
+        let target_focus_m = 50.0;
+        for _ in 0..3 {
+            let trial = BridgedLens::try_new(658.0, &build_surfaces(z0))?;
+            let (efl, obj_focus) = trial.reference_focus()?;
+            let beyond_front = obj_focus - (z0 + t_flint + t_crown);
+            let dz = (efl * efl / beyond_front) - (efl * efl / target_focus_m);
+            z0 -= dz;
+        }
+        let z0_final = z0 + sensor_defocus_m;
+        let lens = BridgedLens::try_new(658.0, &build_surfaces(z0_final))?;
         Ok(Self {
             name: "achromat-doublet-nbk7-nsf11-50mm".to_string(),
             reference_wavelength_nm: 658.0,
-            rear_vertex_z_m: z0_trial,
-            front_vertex_z_m: z0_trial + t_flint + t_crown,
+            rear_vertex_z_m: z0_final,
+            front_vertex_z_m: z0_final + t_flint + t_crown,
             clear_radius_m,
             lens,
         })
@@ -923,13 +935,17 @@ mod tests {
         let doublet = SequentialLensPrescription::achromat_doublet_50mm(0.0).expect("doublet");
         let singlet = SequentialLensPrescription::zeonex_asphere_50mm(0.0).expect("singlet");
 
-        let (f_d_658, _) = doublet.paraxial_focus_at(658.0).expect("d658");
+        let (f_d_658, obj_d_658) = doublet.paraxial_focus_at(658.0).expect("d658");
         let (f_d_486, _) = doublet.paraxial_focus_at(486.1327).expect("d486");
         let (f_s_658, _) = singlet.paraxial_focus_at(658.0).expect("s658");
         let (f_s_486, _) = singlet.paraxial_focus_at(486.1327).expect("s486");
 
-        // Both lenses have ~50 mm EFL at 658 nm.
+        // Both lenses have ~50 mm EFL at 658 nm, and the doublet focuses near ~50 m.
         assert!((f_d_658 - 0.050).abs() < 0.005, "doublet efl={f_d_658}");
+        assert!(
+            (obj_d_658 - 50.0).abs() < 1.0,
+            "doublet focus={obj_d_658:.3} m"
+        );
         assert!((f_s_658 - 0.050).abs() < 0.001, "singlet efl={f_s_658}");
 
         // The cemented N-BK7/N-SF11 doublet has dramatically lower F–C chromatic

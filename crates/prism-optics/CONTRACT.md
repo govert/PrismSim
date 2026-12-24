@@ -3,38 +3,48 @@
 ## Purpose and layer
 Active electro-optical transport for PrismSim built directly on upstream
 FrankenSim's `fs-render` (with minimal features `["chart-backends", "tracer",
-"volumes"]`), without duplicating lens geometry, raytracing, or dispersion
-owners. Slice 1 implements paraxial thin-lens receiver radiometry (effective
-aperture minus central obscuration, field-stop FOV solid angle, encircled
-energy), symmetric Gaussian and asymmetric Exponentially-Modified Gaussian
-(EMG) TX pulse shapes, air group-index round-trip timing, two-way Beer–Lambert
-extinction and homogeneous single-scatter foreground dust, internal `t_0`
-reference tap superposition, and ambient background flux into
-`prism_core::TimeResolvedIrradiance`. Slices 2 and 4 extend this crate with
-real-glass sequential overlap, `fs-asbuilt` pose covariance, measured PSF
-stack synthesis, filter OOB leakage, coherent diffuser speckle, Hapke granular
-BRDF, `StrayLedger`, and control-variate multiple-scatter MC falsifiers.
+"volumes"]`) and `fs-asbuilt`, without duplicating lens geometry, raytracing,
+dispersion, or rigid-registration owners. Slice 1 implements paraxial thin-lens
+receiver radiometry, Gaussian/EMG pulse profiles, air group-index round-trip
+timing, Beer–Lambert extinction + homogeneous single-scatter dust, internal
+`t_0` tap superposition, and ambient background flux into
+`prism_core::TimeResolvedIrradiance`. Slice 2 adds real-glass `data/matdb/`
+Sellmeier + thermo-optic prescriptions (`schott-nbk7`, `schott-b270`,
+`schott-nsf11`, `zeonex-e48r`), `SequentialLens` 3D non-axisymmetric overlap
+`O(R)` with `Circular`/`Keyhole` field stops and pupil obstructions, astigmatic
+`M^2` Gaussian `D99` beam clipping and slot Fresnel numbers, measured
+through-focus `PsfStack` virtual-stop integration, `fs-asbuilt` 2D/3D carrier
+alignment & barrel-tilt walk assessment, bandpass filter `T(lambda, theta)`
+tilt-wavemeter inversion & OOB NIR leakage auditing, normal-incidence thin-film
+Airy Fresnel reflectance, and deterministic frozen diffuser speckle + zero-order
+hot-spot microcell weighting. Slice 4 adds Hapke granular BRDF, `StrayLedger`,
+and control-variate multiple-scatter MC falsifiers.
 
 Layer: `L5` (LUMEN, sibling to L4 ASCENT — must never depend on L4).
-Runtime dependencies: `prism-core` (`L1`), `fs-qty` (`UTIL`), `fs-evidence`
-(`UTIL`), `fs-math` (`L0`), `fs-rand` (`L1`), `fs-render` (`L5`, minimal
+Runtime dependencies: `prism-core` (`L1`), `fs-alloc` (`L0`), `fs-exec` (`L0`),
+`fs-math` (`L0`), `fs-geom` (`L1`), `fs-rand` (`L1`), `fs-asbuilt` (`L2`),
+`fs-qty` (`UTIL`), `fs-evidence` (`UTIL`), `fs-render` (`L5`, minimal
 features).
 
 ## Public types and semantics
-- `VERSION`, `STANDARD_AIR_GROUP_INDEX` — crate version and standard air group index.
-- `PulseShape` (`Gaussian`, `Emg`) — exact unit-integral temporal pulse density
-  evaluated via `fs_math::det`.
-- `ThinLensHead` — paraxial receiver aperture, optional central obscuration,
-  field-stop solid angle, encircled energy, and continuous ambient background
-  radiometry (`ambient_background_power_w`).
-- `ActiveLidarScene` — complete Slice 1 transient ToF scene combining target
-  return, `t_0` tap, Beer–Lambert extinction + homogeneous single-scatter dust,
-  and ambient background.
-- `SingleScatterSpec`, `simulate_single_scatter_return` — minimal clear-air
-  single-scatter lidar helper.
-- `OpticsError` — structured refusal for non-physical or non-finite inputs.
+- `VERSION`, `STANDARD_AIR_GROUP_INDEX`, `OpticsError`.
+- Slice 1 thin-lens spine: `PulseShape` (`Gaussian`, `Emg`), `ThinLensHead`,
+  `ActiveLidarScene`, `SingleScatterSpec`, `simulate_single_scatter_return`.
+- `glass`: `OpticalGlassSpec` (built-in SCHOTT N-BK7 / B 270 i / N-SF11 &
+  Zeonex E48R + `load_from_matdb_dir` parser for `data/matdb/*/properties.tsv`,
+  Sellmeier phase/group index and thermo-optic `dn/dT`).
+- `sequential_overlap`: `FieldStop` (`Circular`, `Keyhole`),
+  `ApertureObstruction`, `SequentialLensPrescription` (`achromat_doublet_50mm`,
+  `zeonex_asphere_50mm`, `trace_overlap_curve`), `OverlapGeometryConfig`,
+  `OverlapSample`, `AstigmaticBeam`, `PsfSlice`, `PsfStack`.
+- `asbuilt`: `CarrierAlignmentReport`, `assess_carrier_remount_2d`,
+  `OptomechPose3dReport`, `assess_optomech_pose_3d`, `RemountEnvelopeSummary`,
+  `summarize_remount_envelope`.
+- `filter`: `BandpassFilterCard`, `invert_tilt_wavelength_m`, `FilterOobReport`,
+  `evaluate_filter_oob`, `single_layer_fresnel_reflectance`.
+- `speckle`: `DiffuserSpeckleSpec`, `SpeckleCellProfile`.
 - `upstream_bridge` (internal module) — isolates medium-velocity `fs-render`
-  touchpoints so upstream API evolution stays localized.
+  and `fs-asbuilt` touchpoints.
 
 ## Invariants
 - All physical inputs are validated finite and within physical bounds; central
@@ -43,38 +53,55 @@ features).
   shift equals `+tail_tau_s`.
 - Clear-air integrated target energy matches the closed-form radiometric lidar
   equation `E_tx * T_opt * EE * (rho / pi) * (A_rx / R^2) * exp(-2 kappa R)`.
-- Round-trip target arrival equals `2 * n_group * R / c`.
-- All upstream `fs-render` calls pass through `upstream_bridge`.
+- Every `data/matdb/` glass/polymer bundle carries explicit catalog
+  uncertainties and matches published `n_d`, `V_d`, and normal dispersion
+  (`n_g > n`).
+- Microcell speckle weights sum to `1.0`, are bit-reproducible for a given
+  `(seed, realization_id)`, and obey `n_eff = 1 / sum(w_i^2)`.
+- All upstream `fs-render` and `fs-asbuilt` calls pass through `upstream_bridge`.
 
 ## Error model
 Fallible APIs return `Result<_, OpticsError>` without panicking on invalid
-optical parameters, invalid obscuration geometry, or `prism_core::CoreError`
-propagation.
+optical parameters, invalid obscuration geometry, upstream refusal, or
+`prism_core::CoreError` propagation.
 
 ## Determinism class
-Strict deterministic (`D0`) using `fs-math::det` transcendentals.
+Strict deterministic (`D0`) using `fs-math::det` transcendentals, clock-free
+`fs-exec::Cx`, and `fs-rand::StreamKey` keyed Philox streams.
 
 ## Cancellation behavior
-Synchronous and linear in `bin_count`; no blocking I/O.
+Synchronous and bounded; `fs-render` and `fs-asbuilt` kernels execute under an
+explicit clock-free `fs_exec::Cx` checkpoint context.
 
 ## Unsafe boundary
 Zero `unsafe` code (`#![deny(unsafe_code)]` via workspace lints).
 
 ## Feature flags
-None in Slice 1 (`fs-render` is consumed with `default-features = false` and
-minimal features `["chart-backends", "tracer", "volumes"]`).
+None (`fs-render` is consumed with `default-features = false` and minimal
+features `["chart-backends", "tracer", "volumes"]`).
 
 ## Conformance tests
-- Closed-form radiometric lidar-equation energy conservation (`rel_err < 1e-6`)
-  and round-trip ToF peak arrival check.
-- EMG pulse unit-area conservation (`< 1e-5`) and exact `+tail_tau_s` mean shift.
-- Air group-index delay delta (`92.06 ps` at `50 m`), Beer–Lambert extinction,
-  `t_0` tap, and ambient background superposition check.
-- Upstream `fs-render` bridge test confirming `Lambertian::furnace_radiance`
-  conservation.
+- Slice 1 radiometric lidar energy conservation, EMG area/mean shift, air group
+  index delay, and `fs-render` Lambertian furnace conservation.
+- `glass`: exact `n_d`, `V_d`, `n_g > n`, `data/matdb/` TSV parity, and
+  Zeonex-vs-NBK7 thermo-optic sensitivity ratio.
+- `sequential_overlap`: doublet achromaticity vs. Zeonex singlet, biaxial
+  keyhole near-range overlap recovery vs. circular pinhole, coaxial central
+  shadow pupil fraction, closed-form `M^2`/`D99` clipping, and `PsfStack`
+  virtual-stop integration.
+- `asbuilt`: exact 2D pose recovery, R8 `well_posed` noise-screen rejection,
+  keyhole vs. circular remount clearance margin, and 3D barrel-tilt boresight
+  walk recovery.
+- `filter`: machine-precision tilt-wavemeter inversion, halogen vs. white-LED
+  OOB NIR leakage split, and Airy Fresnel uncoated / quarter-wave AR / half-wave
+  absentee oracles.
+- `speckle`: frozen speckle + `f_0` hot-spot `n_eff` reduction, brightest-cell
+  firing increase, saturation compression, and bit determinism.
 
 ## No-claim boundaries
-- Slice 1 single-scatter transport uses paraxial thin-lens geometry and
-  homogeneous single-scatter dust only; non-axisymmetric obstruction/keyhole
-  overlap, lens aberrations, coherent speckle, granular Hapke BRDF, and
-  multiple-scatter MC falsifiers arrive in Slices 2 and 4.
+- As-built registration and R8 `well_posed` outputs are advisory modeled noise
+  screens (`no-useful-bound`), never metrology or calibration certification.
+- Diffuser speckle models stationary Gamma/exponential statistics and parametric
+  zero-order spikes, not micro-topographic diffuser surface certification.
+- Granular Hapke BRDF, `StrayLedger`, and control-variate multiple-scatter MC
+  falsifiers arrive in Slice 4.

@@ -1,14 +1,18 @@
 //! `prism` — L6 CLI driver for PrismSim.
 //!
-//! Slice 1 commands:
+//! Slice 1 & 2 commands:
 //! - `prism run [OPTIONS]`: executes the full deterministic photon-to-accumulator
 //!   spine (`prism-optics` -> `prism-core` -> `prism-photodet` Campbell/FFT-CF +
 //!   optional event-MC audit -> `prism-acq` wideband AFE + imperfect ADC +
 //!   dual-bank Vernier accumulator).
+//! - `prism optics [OPTIONS]`: executes the Slice 2 real-glass sequential optics,
+//!   3D non-axisymmetric overlap `O(R)`, `fs-asbuilt` alignment, filter OOB NIR
+//!   leakage, Airy Fresnel, and frozen diffuser speckle audit.
 //! - `prism rtl-vectors [OPTIONS]`: emits quarantined `ADPT-2026-07` dual-bank
 //!   Vernier RTL verification vectors.
 //! - `prism version` / `prism --help`: prints version and usage information.
 
+mod optics_cmd;
 mod upstream_bridge;
 
 use prism_acq::{
@@ -539,9 +543,17 @@ fn print_help() {
          USAGE:\n  prism <COMMAND> [OPTIONS]\n\n\
          COMMANDS:\n  \
          run          Run the Slice 1 deterministic photon-to-accumulator spine\n  \
+         optics       Run the Slice 2 real-glass overlap, as-built, filter OOB & speckle audit\n  \
          rtl-vectors  Emit quarantined ADPT-2026-07 dual-bank Vernier RTL vectors\n  \
          version      Print PrismSim crate versions\n  \
          help         Show this help message\n\n\
+         OPTICS OPTIONS:\n  \
+         --lens <achromat|zeonex>  Optical prescription (default achromat)\n  \
+         --stop <circular|keyhole> Field stop geometry (default keyhole)\n  \
+         --temp-c <f64>            Optics temperature °C (default 20.0)\n  \
+         --baseline-mm <f64>       Biaxial TX-RX baseline mm; 0 = coaxial (default 25.0)\n  \
+         --filter-nir-od <f64>     Filter NIR blocking OD >= 900 nm (default 0.7)\n  \
+         --zero-order <f64>        Diffuser zero-order spike fraction in [0, 1) (default 0.08)\n\n\
          RUN OPTIONS:\n  \
          --range-m <f64>       Target range in metres (default 25.0)\n  \
          --reflectance <f64>   Lambertian target albedo in [0, 1] (default 0.20)\n  \
@@ -570,6 +582,18 @@ fn main() -> ExitCode {
             }
             Err(err) => {
                 eprintln!("prism run failed: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        "optics" => match optics_cmd::parse_optics_options(&args[1..])
+            .and_then(|o| optics_cmd::run_slice2_optics_json(&o))
+        {
+            Ok(json) => {
+                println!("{json}");
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("prism optics failed: {err}");
                 ExitCode::FAILURE
             }
         },
@@ -654,5 +678,18 @@ mod tests {
         assert_eq!(a, b);
         assert!(a.contains("\"quarantine\": \"ADPT-2026-07\""));
         assert!(a.contains("\"shots_per_superframe\": 63"));
+    }
+
+    #[test]
+    fn slice2_optics_command_is_deterministic_and_reports_all_subsystems() {
+        let opts = optics_cmd::OpticsOptions::default();
+        let a = optics_cmd::run_slice2_optics_json(&opts).expect("optics a");
+        let b = optics_cmd::run_slice2_optics_json(&opts).expect("optics b");
+        assert_eq!(a, b);
+        assert!(a.contains("\"schema\": \"prismsim.slice2.optics.v1\""));
+        assert!(a.contains("\"asbuilt_2d_r8_well_posed\": true"));
+        assert!(a.contains("\"asbuilt_keyhole_within_clearance\": false"));
+        assert!(a.contains("\"asbuilt_circular_within_clearance\": true"));
+        assert!(a.contains("\"no_claim\""));
     }
 }

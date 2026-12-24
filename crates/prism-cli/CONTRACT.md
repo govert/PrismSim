@@ -5,7 +5,7 @@ Top-level runnable `prism` command-line driver for PrismSim. Orchestrates
 L5 optical transport (`prism-optics`), L1 data contracts (`prism-core`), L3
 photodetection (`prism-photodet` Campbell/FFT-CF + optional event-MC auditor),
 and L3 acquisition (`prism-acq` wideband AFE + imperfect ADC + bit-exact
-dual-bank Vernier accumulator) in Slice 1 via `prism run` and
+dual-bank Vernier accumulator) via `prism run`, `prism optics`, and
 `prism rtl-vectors`. Subsequent slices add `prism safety`, `prism sensitivity`,
 `prism next-experiment`, `prism toleralloc`, `prism trade-space`,
 `prism monitor`, `prism blind-score`, and `prism verify-package`.
@@ -16,10 +16,14 @@ Layer: `L6` (HELM). Runtime dependencies: `prism-core` (`L1`), `prism-photodet`
 
 ## Public types and semantics
 - Binary `prism` with subcommands:
-  - `prism run [OPTIONS]` — executes the full Slice 1 deterministic
+  - `prism run [OPTIONS]` — executes the Slice 1 deterministic
     photon-to-accumulator spine (including optional `--mc-audit <N>` per-cell
     event-MC cross-check) and prints a structured JSON summary carrying
     explicit `claim_class`, `evidence_regime`, and `no_claim` disclosures.
+  - `prism optics [OPTIONS]` — executes the Slice 2 real-glass dispersion,
+    `SequentialLens` 3D overlap `O(R)`, `fs-asbuilt` 2D/3D carrier alignment,
+    bandpass filter OOB NIR leakage & Airy Fresnel, and frozen diffuser speckle
+    audit, emitting a deterministic JSON report with explicit `no_claim` framing.
   - `prism rtl-vectors [OPTIONS]` — emits deterministic quarantined
     (`ADPT-2026-07`) dual-bank Vernier verification vectors for out-of-process
     HDL cross-checks.
@@ -42,26 +46,28 @@ subcommands, flags, or physics/acquisition validation errors; never panics on
 bad CLI arguments.
 
 ## Determinism class
-Strict deterministic (`D0`): identical CLI invocations (including `--mc-audit`)
-emit bit-identical `stdout` JSON payloads.
+Strict deterministic (`D0`): identical CLI invocations (including `--mc-audit`
+and `prism optics`) emit bit-identical `stdout` JSON payloads.
 
 ## Cancellation behavior
-Synchronous, bounded execution in Slice 1.
+Synchronous, bounded execution.
 
 ## Unsafe boundary
 Zero `unsafe` code (`#![deny(unsafe_code)]` via workspace lints).
 
 ## Feature flags
-None in Slice 1.
+None.
 
 ## Conformance tests
 - End-to-end deterministic `prism run` test verifying range recovery within
   physical EMG+AFE group-delay bounds, zero A/B divergence, optional event-MC
   audit execution, and explicit `no_claim` framing.
+- End-to-end deterministic `prism optics` test verifying Slice 2 schema,
+  `fs-asbuilt` R8 noise-screen & clearance reporting, and explicit `no_claim`.
 - Deterministic `prism rtl-vectors` test verifying `ADPT-2026-07` quarantine
   framing and exact `63`-shot Vernier metadata.
 
 ## No-claim boundaries
-- Slice 1 CLI outputs represent Level A code-verification results
-  (`conserved-quantity` / `no-useful-bound`) and carry no bench calibration,
-  laser-safety certification, or blind-validation claims.
+- Slice 1 & 2 CLI outputs represent Level A code-verification and advisory
+  modeling results (`conserved-quantity` / `no-useful-bound`) and carry no
+  bench calibration, laser-safety certification, or blind-validation claims.
