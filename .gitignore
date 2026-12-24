@@ -21,3 +21,6 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+
+# bv (beads viewer) local config and caches
+.bv/
