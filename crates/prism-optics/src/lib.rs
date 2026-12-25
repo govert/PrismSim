@@ -15,8 +15,11 @@
 //!   and optional internal `t_0` reference tap superposition.
 
 pub mod asbuilt;
+pub mod dust_stray;
 pub mod filter;
 pub mod glass;
+pub mod granular;
+pub mod mc_falsifier;
 pub mod sequential_overlap;
 pub mod speckle;
 mod upstream_bridge;

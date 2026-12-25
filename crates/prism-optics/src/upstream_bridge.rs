@@ -13,6 +13,7 @@ use fs_render::charts::Ray;
 use fs_render::dielectric::{
     BeerLambertAbsorption, DielectricGlass, GlassProvenance, SellmeierIor,
 };
+use fs_render::volumes::transport::scattering::mie::{MieBudget, MieSphere};
 
 /// Evaluate the upstream `fs-render` Lambertian reflectance factor `rho / pi`
 /// and verify upstream `fs-render` radiometric consistency.
@@ -252,6 +253,70 @@ pub(crate) fn register_3d_rigid(
             rotation_angle_rad: reg.rotation_angle_rad(),
             residual_rms_m: reg.residual_rms(),
             coplanar_design: reg.condition().coplanar_design(),
+        })
+    })
+}
+
+/// Exact Lorenz–Mie dust optics evaluated via upstream `fs-render::volumes`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct BridgedMieOptics {
+    pub(crate) size_parameter: f64,
+    pub(crate) multipoles: usize,
+    pub(crate) extinction_m2: f64,
+    pub(crate) scattering_m2: f64,
+    pub(crate) absorption_m2: f64,
+    pub(crate) mass_extinction_m2_kg: f64,
+    pub(crate) asymmetry_g: f64,
+    pub(crate) backscatter_phase_sr_inv: f64,
+    pub(crate) lidar_ratio_sr: f64,
+}
+
+/// Evaluate exact Lorenz–Mie extinction, scattering, asymmetry `g`, and
+/// monostatic `180°` lidar ratio `S = C_ext / (C_sca * P(-1))` using upstream
+/// `fs-render`'s `MieSphere`.
+pub(crate) fn evaluate_mie_sphere(
+    radius_m: f64,
+    particle_index_n: f64,
+    extinction_k: f64,
+    host_index_n: f64,
+    particle_density_kg_m3: f64,
+    wavelength_nm: f64,
+) -> Result<BridgedMieOptics, OpticsError> {
+    let sphere = MieSphere::try_new(
+        radius_m,
+        particle_index_n,
+        extinction_k,
+        host_index_n,
+        particle_density_kg_m3,
+    )
+    .map_err(|err| OpticsError::Upstream(format!("fs-render MieSphere: {err:?}")))?;
+    with_local_cx(0x5052_4953_4D04, 0x0401, |cx| {
+        let sol = sphere
+            .at_wavelength(cx, wavelength_nm, MieBudget::default())
+            .map_err(|err| {
+                OpticsError::Upstream(format!("fs-render Mie at_wavelength: {err:?}"))
+            })?;
+        let cs = sol.cross_sections();
+        let ext_m2 = cs.extinction_m2();
+        let p_back = sol
+            .eval_cos(-1.0)
+            .map_err(|err| OpticsError::Upstream(format!("fs-render Mie eval_cos(-1): {err:?}")))?;
+        let beta_cross = cs.scattering_m2 * p_back;
+        let lidar_ratio_sr = if beta_cross > 0.0 {
+            ext_m2 / beta_cross
+        } else {
+            f64::INFINITY
+        };
+        Ok(BridgedMieOptics {
+            size_parameter: sol.size_parameter(),
+            multipoles: sol.multipoles(),
+            extinction_m2: ext_m2,
+            scattering_m2: cs.scattering_m2,
+            absorption_m2: cs.absorption_m2,
+            mass_extinction_m2_kg: cs.mass_scattering_m2_kg + cs.mass_absorption_m2_kg,
+            asymmetry_g: cs.mean_cosine,
+            backscatter_phase_sr_inv: p_back,
+            lidar_ratio_sr,
         })
     })
 }
