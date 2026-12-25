@@ -1,9 +1,18 @@
 //! Isolated bridge to upstream `fs-la`, `fs-fab`, `fs-toleralloc`,
-//! `fs-robust`, and `fs-eproc::lot_drift` kernels.
+//! `fs-robust`, `fs-evidence::{discrepancy_models, coverage}`, and
+//! `fs-eproc::{lot_drift, bernoulli}` kernels.
 
 use crate::TwinError;
+use fs_eproc::bernoulli::{BernoulliInterval, BernoulliMixtureCs};
 use fs_eproc::lot_drift::{
     LotDriftConfig, LotDriftSuite, LotObservation, SegmentKey, SegmentVerdict,
+};
+use fs_evidence::coverage::{
+    CoverageConfig, CoverageObservation, CoverageReport, verify_empirical_coverage,
+};
+use fs_evidence::discrepancy_models::{
+    AuditedDiscrepancyFit, DiscrepancyFamily, DiscrepancyFitConfig, DiscrepancyObservation,
+    fit_and_validate_discrepancy,
 };
 use fs_fab::{CertAvailability, ConstraintKind, Differentiability, FabConstraint, Process, Sense};
 use fs_la::factor::svd_jacobi;
@@ -11,6 +20,50 @@ use fs_robust::{EmpiricalCvarReport, empirical_cvar};
 use fs_toleralloc::{
     Allocation, Feature as TolFeature, RobustnessVerdict, allocate, robustness_check,
 };
+
+/// Fit a candidate discrepancy model on `Calibration` rows, check Kennedy–O'Hagan
+/// parameter/discrepancy collinearity, and validate on disjoint `HeldOutValidation` rows.
+pub(crate) fn run_discrepancy_fit(
+    calibration: &[DiscrepancyObservation],
+    held_out: &[DiscrepancyObservation],
+    family: DiscrepancyFamily,
+    cfg: DiscrepancyFitConfig,
+) -> Result<AuditedDiscrepancyFit, TwinError> {
+    fit_and_validate_discrepancy(calibration, held_out, family, cfg)
+        .map_err(|err| TwinError::Upstream(format!("fs-evidence discrepancy_models: {err}")))
+}
+
+/// Evaluate stratified empirical coverage (Clopper–Pearson & Wilson CIs) over
+/// strictly held-out observations via upstream `fs-evidence::coverage`.
+pub(crate) fn run_empirical_coverage(
+    observations: &[CoverageObservation],
+    cfg: CoverageConfig,
+) -> Result<CoverageReport, TwinError> {
+    verify_empirical_coverage(observations, cfg)
+        .map_err(|err| TwinError::Upstream(format!("fs-evidence coverage: {err}")))
+}
+
+/// Compute a Howard et al. (2021) Beta(1/2, 1/2) time-uniform Bernoulli
+/// confidence sequence over binary pass/fail outcomes via `fs-eproc::bernoulli`.
+pub(crate) fn compute_bernoulli_cs(
+    outcomes: &[bool],
+    alpha: f64,
+) -> Result<BernoulliInterval, TwinError> {
+    if outcomes.is_empty() {
+        return Err(TwinError::InvalidInput(
+            "bernoulli outcomes must be non-empty".into(),
+        ));
+    }
+    let mut cs = BernoulliMixtureCs::new(alpha)
+        .map_err(|err| TwinError::Upstream(format!("fs-eproc bernoulli: {err}")))?;
+    for &ok in outcomes {
+        cs.observe(ok)
+            .map_err(|err| TwinError::Upstream(format!("fs-eproc bernoulli observe: {err}")))?;
+    }
+    cs.interval()
+        .map_err(|err| TwinError::Upstream(format!("fs-eproc bernoulli interval: {err}")))?
+        .ok_or_else(|| TwinError::InvalidInput("bernoulli interval unavailable".into()))
+}
 
 /// Check whether an allocated machining/assembly tolerance respects a
 /// subtractive shop-floor capability floor via upstream `fs-fab::FabConstraint`.

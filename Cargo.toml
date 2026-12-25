@@ -43,6 +43,7 @@ prism-optics = { path = "crates/prism-optics" }
 fs-alloc = { path = ".external/frankensim/crates/fs-alloc" }
 fs-asbuilt = { path = ".external/frankensim/crates/fs-asbuilt" }
 fs-blake3 = { path = ".external/frankensim/crates/fs-blake3" }
+fs-checker = { path = ".external/frankensim/crates/fs-checker" }
 fs-eproc = { path = ".external/frankensim/crates/fs-eproc" }
 fs-evidence = { path = ".external/frankensim/crates/fs-evidence" }
 fs-exec = { path = ".external/frankensim/crates/fs-exec" }
@@ -52,6 +53,7 @@ fs-geom = { path = ".external/frankensim/crates/fs-geom" }
 fs-io = { path = ".external/frankensim/crates/fs-io" }
 fs-la = { path = ".external/frankensim/crates/fs-la" }
 fs-math = { path = ".external/frankensim/crates/fs-math" }
+fs-package = { path = ".external/frankensim/crates/fs-package" }
 fs-phs = { path = ".external/frankensim/crates/fs-phs" }
 fs-qty = { path = ".external/frankensim/crates/fs-qty" }
 fs-rand = { path = ".external/frankensim/crates/fs-rand" }

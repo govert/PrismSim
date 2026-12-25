@@ -8,6 +8,7 @@ pub mod monitor;
 pub mod sensitivity;
 pub mod trade_space;
 mod upstream_bridge;
+pub mod validation;
 
 use core::fmt;
 use prism_core::CoreError;

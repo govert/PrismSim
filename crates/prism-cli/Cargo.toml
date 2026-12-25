@@ -15,9 +15,11 @@ name = "prism"
 path = "src/main.rs"
 
 [dependencies]
+fs-checker = { workspace = true }
 fs-evidence = { workspace = true }
 fs-io = { workspace = true }
 fs-math = { workspace = true }
+fs-package = { workspace = true }
 fs-qty = { workspace = true }
 prism-acq = { workspace = true }
 prism-core = { workspace = true }

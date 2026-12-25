@@ -17,6 +17,7 @@ mod safety_cmd;
 mod transport_cmd;
 mod twin_cmd;
 mod upstream_bridge;
+mod validation_cmd;
 
 use prism_acq::{
     AdcImperfectionSpec, AdcSpec, BankSelect, DualBankAccumulator, VernierSpec, WidebandAfeSpec,
@@ -554,9 +555,14 @@ fn print_help() {
          toleralloc       Run Slice 5 fs-toleralloc + fs-fab GD&T tolerance allocation\n  \
          trade-space      Run Slice 5 Quality-TMC-Reliability CVaR Pareto trade-space\n  \
          monitor          Run Slice 5 fs-eproc 3-channel Mondrian lot-drift monitor\n  \
+         blind-score      Run Slice 6 custody-sealed KO discrepancy, stratified coverage & Bernoulli CS\n  \
+         verify-package   Build & independently re-verify a BLAKE3 EvidencePackage via zero-solver fs-checker\n  \
          rtl-vectors      Emit quarantined ADPT-2026-07 dual-bank Vernier RTL vectors\n  \
          version          Print PrismSim crate versions\n  \
          help             Show this help message\n\n\
+         VALIDATION (SLICE 6) OPTIONS:\n  \
+         blind-score [--confounded] [--miscalibrated-stratum]\n  \
+         verify-package [--tamper]\n\n\
          TWIN (SLICE 5) OPTIONS:\n  \
          sensitivity --samples <usize>                   QMC Sobol base samples (default 512)\n  \
          next-experiment --samples <usize>               QMC Sobol base samples (default 512)\n  \
@@ -606,76 +612,48 @@ fn main() -> ExitCode {
     };
 
     match cmd {
-        "run" => match parse_run_options(&args[1..]).and_then(|o| run_slice1_spine_json(&o)) {
-            Ok(json) => {
-                println!("{json}");
-                ExitCode::SUCCESS
-            }
-            Err(err) => {
-                eprintln!("prism run failed: {err}");
-                ExitCode::FAILURE
-            }
-        },
-        "optics" => match optics_cmd::parse_optics_options(&args[1..])
-            .and_then(|o| optics_cmd::run_slice2_optics_json(&o))
-        {
-            Ok(json) => {
-                println!("{json}");
-                ExitCode::SUCCESS
-            }
-            Err(err) => {
-                eprintln!("prism optics failed: {err}");
-                ExitCode::FAILURE
-            }
-        },
-        "safety" => match safety_cmd::parse_safety_options(&args[1..])
-            .and_then(|o| safety_cmd::run_slice3_safety_json(&o))
-        {
-            Ok(json) => {
-                println!("{json}");
-                ExitCode::SUCCESS
-            }
-            Err(err) => {
-                eprintln!("prism safety failed: {err}");
-                ExitCode::FAILURE
-            }
-        },
-        "transport" => match transport_cmd::parse_transport_options(&args[1..])
-            .and_then(|o| transport_cmd::run_slice4_transport_json(&o))
-        {
-            Ok(json) => {
-                println!("{json}");
-                ExitCode::SUCCESS
-            }
-            Err(err) => {
-                eprintln!("prism transport failed: {err}");
-                ExitCode::FAILURE
-            }
-        },
+        "run" => run_json_subcommand(
+            "run",
+            parse_run_options(&args[1..]).and_then(|o| run_slice1_spine_json(&o)),
+        ),
+        "optics" => run_json_subcommand(
+            "optics",
+            optics_cmd::parse_optics_options(&args[1..])
+                .and_then(|o| optics_cmd::run_slice2_optics_json(&o)),
+        ),
+        "safety" => run_json_subcommand(
+            "safety",
+            safety_cmd::parse_safety_options(&args[1..])
+                .and_then(|o| safety_cmd::run_slice3_safety_json(&o)),
+        ),
+        "transport" => run_json_subcommand(
+            "transport",
+            transport_cmd::parse_transport_options(&args[1..])
+                .and_then(|o| transport_cmd::run_slice4_transport_json(&o)),
+        ),
         "sensitivity" => {
-            run_twin_subcommand("sensitivity", twin_cmd::run_sensitivity_json(&args[1..]))
+            run_json_subcommand("sensitivity", twin_cmd::run_sensitivity_json(&args[1..]))
         }
-        "next-experiment" => run_twin_subcommand(
+        "next-experiment" => run_json_subcommand(
             "next-experiment",
             twin_cmd::run_next_experiment_json(&args[1..]),
         ),
         "toleralloc" => {
-            run_twin_subcommand("toleralloc", twin_cmd::run_toleralloc_json(&args[1..]))
+            run_json_subcommand("toleralloc", twin_cmd::run_toleralloc_json(&args[1..]))
         }
         "trade-space" => {
-            run_twin_subcommand("trade-space", twin_cmd::run_trade_space_json(&args[1..]))
+            run_json_subcommand("trade-space", twin_cmd::run_trade_space_json(&args[1..]))
         }
-        "monitor" => run_twin_subcommand("monitor", twin_cmd::run_monitor_json(&args[1..])),
-        "rtl-vectors" => match run_rtl_vectors_json(&args[1..]) {
-            Ok(json) => {
-                println!("{json}");
-                ExitCode::SUCCESS
-            }
-            Err(err) => {
-                eprintln!("prism rtl-vectors failed: {err}");
-                ExitCode::FAILURE
-            }
-        },
+        "monitor" => run_json_subcommand("monitor", twin_cmd::run_monitor_json(&args[1..])),
+        "blind-score" => run_json_subcommand(
+            "blind-score",
+            validation_cmd::run_blind_score_json(&args[1..]),
+        ),
+        "verify-package" => run_json_subcommand(
+            "verify-package",
+            validation_cmd::run_verify_package_json(&args[1..]),
+        ),
+        "rtl-vectors" => run_json_subcommand("rtl-vectors", run_rtl_vectors_json(&args[1..])),
         "version" | "--version" | "-V" => {
             println!(
                 "prism-cli {} (core={}, emit={}, optics={}, photodet={}, acq={}, twin={})",
@@ -700,7 +678,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn run_twin_subcommand(name: &str, result: Result<String, String>) -> ExitCode {
+fn run_json_subcommand(name: &str, result: Result<String, String>) -> ExitCode {
     match result {
         Ok(json) => {
             println!("{json}");
@@ -874,5 +852,33 @@ mod tests {
         assert!(mon.contains("\"status\": \"stable\""));
         assert!(mon.contains("\"status\": \"drift\""));
         assert!(mon.contains("\"has_staleness_receipt\": true"));
+    }
+
+    #[test]
+    fn slice6_blind_score_and_verify_package_are_deterministic_and_fail_closed_on_defects() {
+        let bs_a = validation_cmd::run_blind_score_json(&[]).expect("blind-score a");
+        let bs_b = validation_cmd::run_blind_score_json(&[]).expect("blind-score b");
+        assert_eq!(bs_a, bs_b);
+        assert!(bs_a.contains("\"schema\": \"prismsim.slice6.blind_score.v1\""));
+        assert!(bs_a.contains("\"overall_validation_passed\": true"));
+        assert!(bs_a.contains("\"overall_verdict\": \"calibrated\""));
+
+        let conf = validation_cmd::run_blind_score_json(&["--confounded".into()])
+            .expect("confounded blind-score");
+        assert!(conf.contains("\"identifiability\": \"confounded\""));
+        assert!(conf.contains("\"overall_validation_passed\": false"));
+
+        let miscal = validation_cmd::run_blind_score_json(&["--miscalibrated-stratum".into()])
+            .expect("miscalibrated blind-score");
+        assert!(miscal.contains("\"overall_verdict\": \"miscalibrated\""));
+        assert!(miscal.contains("\"demotion_triggered\": true"));
+        assert!(miscal.contains("\"wet-ore-20m\""));
+
+        let vp_a = validation_cmd::run_verify_package_json(&[]).expect("verify-package a");
+        let vp_b = validation_cmd::run_verify_package_json(&[]).expect("verify-package b");
+        assert_eq!(vp_a, vp_b);
+        assert!(vp_a.contains("\"schema\": \"prismsim.slice6.verify_package.v1\""));
+        assert!(vp_a.contains("\"verdict\": \"pass\""));
+        assert!(vp_a.contains("\"decision_hash_valid\": true"));
     }
 }

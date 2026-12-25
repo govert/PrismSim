@@ -28,8 +28,15 @@ Runtime dependencies: `prism-core` (`L1`), `fs-math` (`L0`), `fs-la` (`L1`),
   3-channel Mondrian `(lot_id, regime_id)` drift detection (`prediction_residual`,
   `input_feature`, `interval_covered`) emitting `DriftStatus` and
   `CalibrationStalenessReceipt`.
-- `upstream_bridge` (internal module) — isolates `fs-la`, `fs-toleralloc`,
-  `fs-robust`, and `fs-eproc::lot_drift` touchpoints.
+- `validation`: `BlindValidationConfig`, `BlindValidationReport`,
+  `run_blind_validation` wrapping `fs-evidence::discrepancy_models`
+  (Kennedy–O'Hagan confounding checks), `fs-evidence::coverage` (stratified
+  Clopper–Pearson & Wilson empirical coverage with `Calibration` leakage
+  refusal and subgroup demotion), and `fs-eproc::bernoulli` (Howard et al.
+  2021 Beta(1/2, 1/2) time-uniform compliance confidence sequences).
+- `upstream_bridge` (internal module) — isolates `fs-la`, `fs-fab`,
+  `fs-toleralloc`, `fs-robust`, `fs-evidence::{discrepancy_models, coverage}`,
+  and `fs-eproc::{lot_drift, bernoulli}` touchpoints.
 
 ## Invariants
 - Never imports `prism-optics`, `fs-render`, or any `L5`/`L6` crate (enforced
@@ -71,6 +78,9 @@ None.
 - `monitor`: Mondrian `(lot_id, regime_id)` isolation — stable Lot A remains
   `Stable` while drifted Lot B triggers `Drift` with a non-empty
   `CalibrationStalenessReceipt`.
+- `validation`: clean separable blind-holdout pass, Kennedy–O'Hagan collinear
+  confounding demotion (`admitted = false`), fail-closed `Calibration` row
+  leakage refusal, and unmasked miscalibrated subgroup demotion.
 
 ## No-claim boundaries
 - Sensitivity, VoI, tolerance, and CVaR trade-space outputs inherit the

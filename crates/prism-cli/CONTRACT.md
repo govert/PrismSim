@@ -10,13 +10,13 @@ Vernier accumulator), and L4 imperfect-component trade-space, tolerance
 allocation, sensitivity/VoI, and Mondrian lot-drift monitoring (`prism-twin`)
 via `prism run`, `prism optics`, `prism safety`, `prism transport`,
 `prism sensitivity`, `prism next-experiment`, `prism toleralloc`,
-`prism trade-space`, `prism monitor`, and `prism rtl-vectors`. Slice 6 adds
-`prism blind-score` and `prism verify-package`.
+`prism trade-space`, `prism monitor`, `prism blind-score`,
+`prism verify-package`, and `prism rtl-vectors`.
 
 Layer: `L6` (HELM). Runtime dependencies: `prism-core` (`L1`), `prism-emit`
 (`L3`), `prism-photodet` (`L3`), `prism-acq` (`L3`), `prism-twin` (`L4`),
 `prism-optics` (`L5`), `fs-math` (`L1`), `fs-qty` (`UTIL`),
-`fs-evidence` (`UTIL`), `fs-io` (`L2`).
+`fs-evidence` (`UTIL`), `fs-io` (`L2`), `fs-package` (`L6`), `fs-checker` (`L6`).
 
 ## Public types and semantics
 - Binary `prism` with subcommands:
@@ -42,6 +42,14 @@ Layer: `L6` (HELM). Runtime dependencies: `prism-core` (`L1`), `prism-emit`
     planner, `fs-toleralloc` + `fs-fab` tolerance allocation, `fs-robust`
     Quality–TMC–Reliability CVaR Pareto trade-space, and `fs-eproc` 3-channel
     Mondrian lot-drift monitor over coupled L3/L5 physics callbacks.
+  - `prism blind-score` — executes Slice 6 custody-sealed out-of-sample
+    predictive validation (`fs-evidence::discrepancy_models` KO confounding,
+    `fs-evidence::coverage` stratified Clopper–Pearson/Wilson empirical
+    coverage, and `fs-eproc::bernoulli` compliance confidence sequences).
+  - `prism verify-package` — constructs a content-addressed BLAKE3 schema-v9
+    `fs-package::EvidencePackage`, serializes canonical JSON, and re-verifies
+    it independently via zero-solver `fs-checker::check_json` (including
+    `--tamper` verification).
   - `prism rtl-vectors [OPTIONS]` — emits deterministic quarantined
     (`ADPT-2026-07`) dual-bank Vernier verification vectors for out-of-process
     HDL cross-checks.
@@ -93,8 +101,12 @@ None.
   `LOT-A` stable vs. `LOT-B` drifted `CalibrationStalenessReceipt`.
 - Deterministic `prism rtl-vectors` test verifying `ADPT-2026-07` quarantine
   framing and exact `63`-shot Vernier metadata.
+- End-to-end deterministic Slice 6 `prism blind-score` and `prism verify-package`
+  tests verifying clean pass, KO confounding refusal, subgroup miscalibration
+  demotion, and zero-solver `fs-checker` Merkle-root tamper detection.
 
 ## No-claim boundaries
-- Slice 1 & 2 CLI outputs represent Level A code-verification and advisory
-  modeling results (`conserved-quantity` / `no-useful-bound`) and carry no
-  bench calibration, laser-safety certification, or blind-validation claims.
+- All `prism` CLI outputs represent modeled, verification, or advisory results
+  carrying explicit `claim_class`, `evidence_regime`, and `no_claim` boundaries,
+  and never assert third-party regulatory sign-off or uncalibrated field
+  certification.
