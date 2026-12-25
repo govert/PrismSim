@@ -6,8 +6,8 @@ L5 optical transport (`prism-optics`), L1 data contracts (`prism-core`), L3
 imperfect emitters & advisory safety (`prism-emit`), L3 photodetection
 (`prism-photodet` Campbell/FFT-CF + optional event-MC auditor), and L3
 acquisition (`prism-acq` wideband AFE + imperfect ADC + bit-exact dual-bank
-Vernier accumulator) via `prism run`, `prism optics`, `prism safety`, and
-`prism rtl-vectors`. Subsequent slices add `prism sensitivity`,
+Vernier accumulator) via `prism run`, `prism optics`, `prism safety`,
+`prism transport`, and `prism rtl-vectors`. Subsequent slices add `prism sensitivity`,
 `prism next-experiment`, `prism toleralloc`, `prism trade-space`,
 `prism monitor`, `prism blind-score`, and `prism verify-package`.
 
@@ -29,6 +29,10 @@ Layer: `L6` (HELM). Runtime dependencies: `prism-core` (`L1`), `prism-emit`
     discharge, electro-thermal/chirp diode emission, multi-stress Weibull wear-out
     + COD empirical-wall check, and advisory IEC 60825-1:2014 & IEC 60079-28
     single-fault safety matrix.
+  - `prism transport [OPTIONS]` — executes the Slice 4 Hapke granular BRDF,
+    layered `EmpiricalDust` audited against upstream Lorenz–Mie, `WindowFouling`
+    + `StrayLedger`, and control-variate multiple-scatter MC falsifier emitting
+    the Error Budget Pie JSON.
   - `prism rtl-vectors [OPTIONS]` — emits deterministic quarantined
     (`ADPT-2026-07`) dual-bank Vernier verification vectors for out-of-process
     HDL cross-checks.
@@ -72,6 +76,8 @@ None.
 - End-to-end deterministic `prism safety` test + cross-crate electro-thermal
   causal ablation test (`prism-emit` -> `prism-optics` filter detuning +
   `prism-photodet` `V_br(T)` shift).
+- End-to-end deterministic `prism transport` test verifying Slice 4 schema,
+  window-glare `StrayLedger` dominance, and Error Budget Pie output.
 - Deterministic `prism rtl-vectors` test verifying `ADPT-2026-07` quarantine
   framing and exact `63`-shot Vernier metadata.
 

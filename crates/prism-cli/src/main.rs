@@ -14,6 +14,7 @@
 
 mod optics_cmd;
 mod safety_cmd;
+mod transport_cmd;
 mod upstream_bridge;
 
 use prism_acq::{
@@ -546,9 +547,17 @@ fn print_help() {
          run          Run the Slice 1 deterministic photon-to-accumulator spine\n  \
          optics       Run the Slice 2 real-glass overlap, as-built, filter OOB & speckle audit\n  \
          safety       Run the Slice 3 fs-phs pulser, emitter aging & advisory IEC safety matrix\n  \
+         transport    Run the Slice 4 granular BRDF, Mie-audited dust, StrayLedger & MC falsifier\n  \
          rtl-vectors  Emit quarantined ADPT-2026-07 dual-bank Vernier RTL vectors\n  \
          version      Print PrismSim crate versions\n  \
          help         Show this help message\n\n\
+         TRANSPORT OPTIONS:\n  \
+         --material <grain|coal|wet-ore>  Granular surface preset (default coal)\n  \
+         --range-m <f64>                  Target range in metres (default 30.0)\n  \
+         --incidence-deg <f64>            Surface slope incidence angle deg (default 35.0)\n  \
+         --curtain-kappa <f64>            1-5 m dust curtain extinction 1/m (default 0.06)\n  \
+         --window-tau <f64>               Protective window fouling optical depth (default 0.10)\n  \
+         --mc-packets <usize>             Control-variate MC photon packets (default 2000)\n\n\
          SAFETY OPTIONS:\n  \
          --diode <658nm|905nm>     Generic diode preset (default 658nm)\n  \
          --v-charge <f64>          Pulser capacitor charge voltage V (default 14.0)\n  \
@@ -616,6 +625,18 @@ fn main() -> ExitCode {
             }
             Err(err) => {
                 eprintln!("prism safety failed: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        "transport" => match transport_cmd::parse_transport_options(&args[1..])
+            .and_then(|o| transport_cmd::run_slice4_transport_json(&o))
+        {
+            Ok(json) => {
+                println!("{json}");
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("prism transport failed: {err}");
                 ExitCode::FAILURE
             }
         },
@@ -770,5 +791,17 @@ mod tests {
         let op_hot = sipm.solve_operating_point(338.15, 0.0).expect("sipm hot");
         assert!(op_hot.v_ov_effective_v < op_cold.v_ov_effective_v);
         assert!(op_hot.pde < op_cold.pde);
+    }
+
+    #[test]
+    fn slice4_transport_command_is_deterministic_and_reports_error_budget_pie() {
+        let opts = transport_cmd::TransportOptions::default();
+        let a = transport_cmd::run_slice4_transport_json(&opts).expect("transport a");
+        let b = transport_cmd::run_slice4_transport_json(&opts).expect("transport b");
+        assert_eq!(a, b);
+        assert!(a.contains("\"schema\": \"prismsim.slice4.transport.v1\""));
+        assert!(a.contains("\"error_budget_pie\""));
+        assert!(a.contains("\"stray_dominant_channel\": \"window-glare\""));
+        assert!(a.contains("\"no_claim\""));
     }
 }

@@ -17,8 +17,13 @@ through-focus `PsfStack` virtual-stop integration, `fs-asbuilt` 2D/3D carrier
 alignment & barrel-tilt walk assessment, bandpass filter `T(lambda, theta)`
 tilt-wavemeter inversion & OOB NIR leakage auditing, normal-incidence thin-film
 Airy Fresnel reflectance, and deterministic frozen diffuser speckle + zero-order
-hot-spot microcell weighting. Slice 4 adds Hapke granular BRDF, `StrayLedger`,
-and control-variate multiple-scatter MC falsifiers.
+hot-spot microcell weighting. Slice 4 completes `prism-optics` with Hapke
+(2012) opposition-surge granular BRDF + wet-facet GGX + oblique `D tan θ`
+broadening (`granular`), layered `EmpiricalDust` audited directly against
+upstream `fs-render` Lorenz–Mie (`MieSphere`) + `WindowFoulingSpec` +
+time-binned `StrayLedger` (`dust_stray`), and a forced-first-collision
+control-variate multiple-scatter transient MC falsifier emitting an Error
+Budget Pie & anytime-valid discrepancy e-value (`mc_falsifier`).
 
 Layer: `L5` (LUMEN, sibling to L4 ASCENT — must never depend on L4).
 Runtime dependencies: `prism-core` (`L1`), `fs-alloc` (`L0`), `fs-exec` (`L0`),
@@ -43,8 +48,15 @@ features).
 - `filter`: `BandpassFilterCard`, `invert_tilt_wavelength_m`, `FilterOobReport`,
   `evaluate_filter_oob`, `single_layer_fresnel_reflectance`.
 - `speckle`: `DiffuserSpeckleSpec`, `SpeckleCellProfile`.
+- `granular`: `HapkeGranularBrdf` (`dry_grain`, `dry_coal`, `wet_mineral_ore`),
+  `oblique_depth_broadening_sigma_s`.
+- `dust_stray`: `DustLayer`, `LayeredDustProfile`, `MieDustAuditReport`,
+  `audit_dust_against_upstream_mie`, `WindowFoulingSpec`, `StrayChannelKind`,
+  `StrayEntry`, `StrayLedger`, `StrayLedgerSummary`.
+- `mc_falsifier`: `McFalsifierConfig`, `McFalsifierReport`,
+  `run_multiple_scatter_falsifier`.
 - `upstream_bridge` (internal module) — isolates medium-velocity `fs-render`
-  and `fs-asbuilt` touchpoints.
+  (including `MieSphere`) and `fs-asbuilt` touchpoints.
 
 ## Invariants
 - All physical inputs are validated finite and within physical bounds; central
@@ -97,11 +109,20 @@ features `["chart-backends", "tracer", "volumes"]`).
   absentee oracles.
 - `speckle`: frozen speckle + `f_0` hot-spot `n_eff` reduction, brightest-cell
   firing increase, saturation compression, and bit determinism.
+- `granular`: Hapke reciprocity, opposition surge, wet-facet GGX normal glint &
+  oblique darkening, and exact `D tan θ` pulse broadening.
+- `dust_stray`: piecewise optical depth, upstream `fs-render` Lorenz–Mie
+  sphere audit, window-fouling transmittance, and `StrayLedger` energy
+  conservation.
+- `mc_falsifier`: thin-dust forced-first-collision MC single-scatter parity
+  against analytic integral, and dense-dust wide-FOV multiple-scatter
+  falsification (`anytime_e_value >= 20`).
 
 ## No-claim boundaries
 - As-built registration and R8 `well_posed` outputs are advisory modeled noise
   screens (`no-useful-bound`), never metrology or calibration certification.
 - Diffuser speckle models stationary Gamma/exponential statistics and parametric
   zero-order spikes, not micro-topographic diffuser surface certification.
-- Granular Hapke BRDF, `StrayLedger`, and control-variate multiple-scatter MC
-  falsifiers arrive in Slice 4.
+- Layered `EmpiricalDust` and the MC falsifier model piecewise slabs with
+  Henyey–Greenstein phase; real turbulent industrial dust plumes remain an
+  empirical wall requiring bench/field calibration.
