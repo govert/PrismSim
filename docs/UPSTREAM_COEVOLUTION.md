@@ -35,7 +35,8 @@ The report automatically classifies every upstream change since `frankensim.lock
 
 ### Semi-Automated Scheduling Options
 
-- **Agent-driven recurring check (recommended):** Schedule a weekly `/schedule` or `/automation` task that runs `cargo xtask upstream-diff --fetch --json`, inspects commits touching `direct_deps_touched` / `watchlist_crates_touched` / `new_upstream_crates`, and drafts a short triage memo + candidate `br` beads for human approval — without modifying `frankensim.lock` automatically.
+- **GitHub Actions Friday Scout (enabled in [`.github/workflows/frankensim-upstream-scout.yml`](../.github/workflows/frankensim-upstream-scout.yml)):** Runs every Friday at `07:00 UTC` (`09:00 Africa/Johannesburg`) plus on-demand via `workflow_dispatch`. Uses a fast blobless `--no-checkout` clone of FrankenSim and a standalone `rustc` build of `prism-xtask`, posting any new movement to the `[Upstream Scout] FrankenSim Co-Evolution Digest` GitHub Issue (triggering standard GitHub email/mobile notifications without requiring any SSH host uptime).
+- **Agent-driven recurring check (`dna-firehorse` Antigravity automation):** Runs `cargo xtask upstream-diff --fetch --json` locally inside `/home/ubuntu/projects/PrismSim`, reads the full diffs of touched crates, and drafts candidate `br` beads for human approval — without modifying `frankensim.lock` automatically.
 - **Zero-touch CLI check:** Run `cargo xtask upstream-diff --fetch` at the start of any work session; exit is fast (<2 s) and never alters working files.
 
 ---

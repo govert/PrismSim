@@ -1,0 +1,150 @@
+name: FrankenSim Upstream Scout
+
+on:
+  schedule:
+    # Every Friday at 07:00 UTC (09:00 Africa/Johannesburg / SAST)
+    - cron: '0 7 * * 5'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  scout:
+    name: Weekly FrankenSim Co-Evolution Scout
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout PrismSim
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Clone FrankenSim metadata (blobless, no checkout)
+        run: |
+          mkdir -p .external
+          git clone --filter=blob:none --no-checkout \
+            https://github.com/Dicklesworthstone/frankensim.git \
+            .external/frankensim
+
+      - name: Build standalone prism-xtask and run upstream-diff
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        run: |
+          CARGO_MANIFEST_DIR="$PWD/xtask" rustc --edition 2024 \
+            --crate-name prism_xtask xtask/src/main.rs -o /tmp/prism-xtask
+          /tmp/prism-xtask upstream-diff --ref origin/main --json > /tmp/upstream-diff.json
+          cat /tmp/upstream-diff.json
+
+      - name: Publish weekly digest to GitHub tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+
+          with open("/tmp/upstream-diff.json", "r", encoding="utf-8") as f:
+              rep = json.load(f)
+
+          pinned = rep["pinned_commit"][:10]
+          target = rep["target_commit"][:10]
+          target_full = rep["target_commit"]
+          ahead = rep["commits_ahead"]
+          direct = rep["direct_deps_touched"]
+          watch = rep["watchlist_crates_touched"]
+          new_crates = rep["new_upstream_crates"]
+          tc_chg = rep["toolchain_changed"]
+          cl_chg = rep["constellation_lock_changed"]
+
+          # Collect focused commit log for touched direct + watchlist crates
+          touched_paths = [f"crates/{c}" for c in sorted(set(direct) | set(watch))]
+          focused_commits = []
+          if touched_paths:
+              out = subprocess.check_output(
+                  [
+                      "git", "-C", ".external/frankensim", "log", "--oneline",
+                      "--max-count=20",
+                      f"{rep['pinned_commit']}..origin/main", "--", *touched_paths,
+                  ],
+                  text=True,
+              )
+              focused_commits = [l.strip() for l in out.splitlines() if l.strip()]
+
+          issue_title = "[Upstream Scout] FrankenSim Co-Evolution Digest"
+          existing = json.loads(
+              subprocess.check_output(
+                  [
+                      "gh", "issue", "list", "--state", "open",
+                      "--search", f'"{issue_title}" in:title',
+                      "--json", "number,title",
+                  ],
+                  text=True,
+              )
+          )
+          issue_num = None
+          for item in existing:
+              if item["title"] == issue_title:
+                  issue_num = item["number"]
+                  break
+
+          if issue_num is None:
+              body = (
+                  "Automated Friday morning co-evolution tracker comparing `frankensim.lock` "
+                  "against `Dicklesworthstone/frankensim` (`origin/main`).\n\n"
+                  "See [`docs/UPSTREAM_COEVOLUTION.md`](docs/UPSTREAM_COEVOLUTION.md) for triage "
+                  "and lock-bump instructions."
+              )
+              created = subprocess.check_output(
+                  ["gh", "issue", "create", "--title", issue_title, "--body", body],
+                  text=True,
+              ).strip()
+              issue_num = int(created.rstrip("/").split("/")[-1])
+
+          # Skip duplicate scheduled comments if target commit was already reported
+          comments = json.loads(
+              subprocess.check_output(
+                  ["gh", "issue", "view", str(issue_num), "--json", "comments"],
+                  text=True,
+              )
+          ).get("comments", [])
+          marker = f"<!-- upstream-target:{target_full} -->"
+          if os.environ.get("EVENT_NAME") == "schedule" and any(
+              marker in c.get("body", "") for c in comments
+          ):
+              print(f"Target commit {target} already reported on issue #{issue_num}; skipping.")
+              raise SystemExit(0)
+
+          def fmt_map(m):
+              if not m:
+                  return "_None_"
+              return ", ".join(f"`{k}` ({v} files)" for k, v in sorted(m.items()))
+
+          lines = [
+              marker,
+              f"### FrankenSim Upstream Scout — `{pinned}` → `{target}` ({ahead} commits ahead)",
+              "",
+              f"- **Toolchain changed:** `{tc_chg}`",
+              f"- **Constellation lock changed:** `{cl_chg}`",
+              f"- **Direct PrismSim dependencies touched:** {fmt_map(direct)}",
+              f"- **Watchlist crates touched:** {fmt_map(watch)}",
+              f"- **New upstream crates:** {', '.join(f'`{c}`' for c in new_crates) if new_crates else '_None_'}",
+              "",
+          ]
+          if focused_commits:
+              lines.append("**Commits touching direct/watchlist crates:**")
+              for c in focused_commits:
+                  lines.append(f"- `{c}`")
+              lines.append("")
+          lines.append(f"_Workflow run: {os.environ['RUN_URL']}_")
+
+          subprocess.run(
+              ["gh", "issue", "comment", str(issue_num), "--body", "\n".join(lines)],
+              check=True,
+          )
+          print(f"Posted scout digest to issue #{issue_num}.")
+          PY
