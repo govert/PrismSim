@@ -2,8 +2,56 @@
 
 use crate::checks::{PolicyNote, Violation};
 use crate::sha256::sha256_hex;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::Command;
+
+/// High-value upstream FrankenSim crates on PrismSim's adoption radar even when
+/// not yet listed in root `Cargo.toml` `[workspace.dependencies]`.
+const WATCHLIST_CRATES: &[&str] = &[
+    "fs-assimilate",
+    "fs-bisect",
+    "fs-bo",
+    "fs-detaudit",
+    "fs-em",
+    "fs-ladder",
+    "fs-ledger",
+    "fs-matdb",
+    "fs-material",
+    "fs-ports",
+    "fs-probe",
+    "fs-race",
+    "fs-surrogate",
+    "fs-system",
+    "fs-uq",
+    "fs-voi",
+    "fs-vvreg",
+];
+
+/// Structured report describing upstream FrankenSim movement since `frankensim.lock`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpstreamDiffReport {
+    /// Pinned commit from `frankensim.lock`.
+    pub pinned_commit: String,
+    /// Target git ref evaluated (e.g. `origin/main` or `HEAD`).
+    pub target_ref: String,
+    /// Resolved 40-char commit hash of `target_ref`.
+    pub target_commit: String,
+    /// Number of commits strictly ahead of `pinned_commit`.
+    pub commits_ahead: usize,
+    /// Whether `rust-toolchain.toml` changed in upstream.
+    pub toolchain_changed: bool,
+    /// Whether `constellation.lock` changed in upstream.
+    pub constellation_lock_changed: bool,
+    /// Direct PrismSim workspace dependencies touched (`crate -> file count`).
+    pub direct_deps_touched: BTreeMap<String, usize>,
+    /// Watchlist upstream crates touched (`crate -> file count`).
+    pub watchlist_crates_touched: BTreeMap<String, usize>,
+    /// Brand-new crates added under `crates/<name>/Cargo.toml`.
+    pub new_upstream_crates: Vec<String>,
+    /// Recent commit summaries (`<short-sha> <subject>`), capped at 25.
+    pub recent_commits: Vec<String>,
+}
 
 /// Parsed contents of `frankensim.lock`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -297,6 +345,137 @@ pub fn check_upstream(
     Ok((violations, notes))
 }
 
+fn crate_from_upstream_path(path: &str) -> Option<&str> {
+    let rest = path.strip_prefix("crates/")?;
+    rest.split('/').next().filter(|s| !s.is_empty())
+}
+
+/// Classified file-level summary from `git diff --name-status`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiffClassification {
+    /// Direct PrismSim workspace dependencies touched (`crate -> file count`).
+    pub direct_deps_touched: BTreeMap<String, usize>,
+    /// Watchlist upstream crates touched (`crate -> file count`).
+    pub watchlist_crates_touched: BTreeMap<String, usize>,
+    /// Brand-new crates added under `crates/<name>/Cargo.toml`.
+    pub new_upstream_crates: Vec<String>,
+    /// Whether `rust-toolchain.toml` changed.
+    pub toolchain_changed: bool,
+    /// Whether `constellation.lock` changed.
+    pub constellation_lock_changed: bool,
+}
+
+/// Classify a git `--name-status` diff between `pinned_commit` and `target_ref`
+/// into direct dependencies, watchlist crates, new crates, and toolchain/lock changes.
+pub fn classify_name_status(
+    name_status: &str,
+    direct_deps: &BTreeSet<String>,
+) -> DiffClassification {
+    let watchlist: BTreeSet<&str> = WATCHLIST_CRATES.iter().copied().collect();
+    let mut direct_touched = BTreeMap::new();
+    let mut watch_touched = BTreeMap::new();
+    let mut new_crates = BTreeSet::new();
+    let mut toolchain_changed = false;
+    let mut constellation_changed = false;
+
+    for raw in name_status.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let mut parts = line.split('\t');
+        let status = parts.next().unwrap_or("");
+        let path = parts.next_back().unwrap_or("");
+        if path == "rust-toolchain.toml" {
+            toolchain_changed = true;
+        } else if path == "constellation.lock" {
+            constellation_changed = true;
+        }
+        if let Some(crate_name) = crate_from_upstream_path(path) {
+            if direct_deps.contains(crate_name) {
+                *direct_touched.entry(crate_name.to_string()).or_insert(0) += 1;
+            } else if watchlist.contains(crate_name) {
+                *watch_touched.entry(crate_name.to_string()).or_insert(0) += 1;
+            }
+            if status.starts_with('A') && path == format!("crates/{crate_name}/Cargo.toml") {
+                new_crates.insert(crate_name.to_string());
+            }
+        }
+    }
+
+    DiffClassification {
+        direct_deps_touched: direct_touched,
+        watchlist_crates_touched: watch_touched,
+        new_upstream_crates: new_crates.into_iter().collect(),
+        toolchain_changed,
+        constellation_lock_changed: constellation_changed,
+    }
+}
+
+/// Inspect upstream FrankenSim commits since `frankensim.lock` without modifying
+/// the local working tree. When `fetch` is true, runs `git fetch origin --prune`
+/// first and defaults `target_ref` to `origin/main` (falling back to `HEAD`).
+pub fn diff_upstream(
+    root: &Path,
+    direct_deps: &BTreeSet<String>,
+    fetch: bool,
+    explicit_ref: Option<&str>,
+) -> Result<UpstreamDiffReport, String> {
+    let lock_text = std::fs::read_to_string(root.join("frankensim.lock"))
+        .map_err(|e| format!("cannot read frankensim.lock: {e}"))?;
+    let lock = parse_lock(&lock_text)?;
+
+    let upstream_dir = root.join(".external").join("frankensim");
+    if !upstream_dir.is_dir() {
+        return Err("missing upstream checkout at .external/frankensim".into());
+    }
+    if fetch {
+        git_output(&upstream_dir, &["fetch", "origin", "--prune"])?;
+    }
+
+    let target_ref = if let Some(r) = explicit_ref {
+        r.to_string()
+    } else if fetch && git_succeeds(&upstream_dir, &["rev-parse", "--verify", "origin/main"]) {
+        "origin/main".to_string()
+    } else {
+        "HEAD".to_string()
+    };
+
+    let target_commit = git_output(&upstream_dir, &["rev-parse", &target_ref])?;
+    let range = format!("{}..{}", lock.commit, target_ref);
+    let count_str = git_output(&upstream_dir, &["rev-list", "--count", &range])?;
+    let commits_ahead = count_str
+        .parse::<usize>()
+        .map_err(|_| format!("invalid commit count {count_str:?}"))?;
+
+    let name_status = git_output_raw(&upstream_dir, &["diff", "--name-status", &range])?;
+    let cls = classify_name_status(&name_status, direct_deps);
+
+    let log_raw = git_output_raw(
+        &upstream_dir,
+        &["log", "--oneline", "--max-count=25", &range],
+    )?;
+    let recent_commits = log_raw
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect();
+
+    Ok(UpstreamDiffReport {
+        pinned_commit: lock.commit,
+        target_ref,
+        target_commit,
+        commits_ahead,
+        toolchain_changed: cls.toolchain_changed,
+        constellation_lock_changed: cls.constellation_lock_changed,
+        direct_deps_touched: cls.direct_deps_touched,
+        watchlist_crates_touched: cls.watchlist_crates_touched,
+        new_upstream_crates: cls.new_upstream_crates,
+        recent_commits,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,5 +502,27 @@ constellation_lock_sha256 = "2e2a0199dd8f9dcd78c7cdb2dcde969eeafaa46d1f647b3bd7d
             parse_porcelain_path(" M tools/bootstrap/Cargo.lock"),
             "tools/bootstrap/Cargo.lock"
         );
+    }
+
+    #[test]
+    fn classifies_upstream_diff_into_direct_watchlist_and_new_crates() {
+        let direct: BTreeSet<String> = ["fs-render", "fs-evidence"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let diff = "\
+M\tcrates/fs-render/src/camera/sequential.rs
+M\tcrates/fs-render/src/volumes/mod.rs
+M\tcrates/fs-surrogate/src/lib.rs
+A\tcrates/fs-lidar-new/Cargo.toml
+M\tconstellation.lock
+M\trust-toolchain.toml
+";
+        let cls = classify_name_status(diff, &direct);
+        assert_eq!(cls.direct_deps_touched.get("fs-render"), Some(&2));
+        assert_eq!(cls.watchlist_crates_touched.get("fs-surrogate"), Some(&1));
+        assert_eq!(cls.new_upstream_crates, vec!["fs-lidar-new".to_string()]);
+        assert!(cls.toolchain_changed);
+        assert!(cls.constellation_lock_changed);
     }
 }

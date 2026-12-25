@@ -1,16 +1,14 @@
-//! `prism` — L6 CLI driver for PrismSim.
+//! `prism` — L6 CLI driver for PrismSim (Slices 1–6).
 //!
-//! Slice 1 & 2 commands:
-//! - `prism run [OPTIONS]`: executes the full deterministic photon-to-accumulator
-//!   spine (`prism-optics` -> `prism-core` -> `prism-photodet` Campbell/FFT-CF +
-//!   optional event-MC audit -> `prism-acq` wideband AFE + imperfect ADC +
-//!   dual-bank Vernier accumulator).
-//! - `prism optics [OPTIONS]`: executes the Slice 2 real-glass sequential optics,
-//!   3D non-axisymmetric overlap `O(R)`, `fs-asbuilt` alignment, filter OOB NIR
-//!   leakage, Airy Fresnel, and frozen diffuser speckle audit.
-//! - `prism rtl-vectors [OPTIONS]`: emits quarantined `ADPT-2026-07` dual-bank
-//!   Vernier RTL verification vectors.
-//! - `prism version` / `prism --help`: prints version and usage information.
+//! Commands:
+//! - Slice 1: `prism run [OPTIONS]`, `prism rtl-vectors [OPTIONS]`
+//! - Slice 2: `prism optics [OPTIONS]`
+//! - Slice 3: `prism safety [OPTIONS]`
+//! - Slice 4: `prism transport [OPTIONS]`
+//! - Slice 5: `prism sensitivity`, `prism next-experiment`, `prism toleralloc`,
+//!   `prism trade-space`, `prism monitor`
+//! - Slice 6: `prism blind-score`, `prism verify-package`
+//! - Utility: `prism version`, `prism --help`
 
 mod optics_cmd;
 mod safety_cmd;

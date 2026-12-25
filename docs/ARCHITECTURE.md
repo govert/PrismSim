@@ -1,7 +1,7 @@
 # PrismSim Architecture & FrankenSim Alignment Plan
 
 **PRISM — Photon-Resolved Instrument and Sensor Modelling.**
-**Status:** Architecture v2 ratified, 24 December 2026 (aligned to FrankenSim `2bfd90e021` / `130453e4e0`, Slice 1 workspace & `prism-xtask` scaffolded).
+**Status:** Architecture v2 ratified, December 2026 — **all 6 core vertical slices complete and verified green** across 7 public crates (`prism-core`, `prism-emit`, `prism-photodet`, `prism-acq`, `prism-twin`, `prism-optics`, `prism-cli`) + `prism-xtask`. See [`docs/UPSTREAM_COEVOLUTION.md`](UPSTREAM_COEVOLUTION.md) for the FrankenSim co-evolution workflow.
 **Upstream stance:** Out-of-tree extension pack (`govert/PrismSim`); upstream FrankenSim stays untouched locally, and PrismSim evolves alongside it pragmatically while serving as a demanding real-world proof and clean upstream contributor.
 
 ---
@@ -147,7 +147,7 @@ PrismSim aligns with FrankenSim's governing convergence epic (`frankensim-rc-110
 
 Each slice delivers runnable `prism` CLI commands, oracle-verified physics/statistics, and green `prism-xtask check`:
 
-1. **Slice 1 — Deterministic Photon-to-Accumulator Spine (Workspace Scaffolded):**
+1. **Slice 1 — Deterministic Photon-to-Accumulator Spine (Complete):**
    - `prism-core`: 6-base `fs-qty` radiometric/count types, 300–1200 nm illuminants & laser `LineSpectrum`, discrete counting RNG over `fs_rand::Stream` (Poisson PTRS/inversion, Binomial BTPE, Borel, Gamma — audited against dev-only `fsci-stats`/`fsci-special`), `TimeResolvedIrradiance`, and `ComponentImperfectionCard` / `ReliabilityLaw` data contracts.
    - `prism-photodet`: 2D microcell SiPM/SPAD/APD/PIN (`V_ov(T)`, PDE/gain/DCR, crosstalk, afterpulsing, recovery memory, series-resistor anode droop, saturation walk), exact `[S]` Campbell + FFT-CF moments audited by `[F]` per-cell event-MC.
    - `prism-acq`: Wideband AFE (LTI + overdrive recovery + attenuators + `fs-vfit` measured-transfer ingestion), N-bit ADC (INL/DNL, jitter, rail clipping), bit-exact integer equivalent-time Vernier & dual-bank accumulators, quarantined `ADPT-2026-07` RTL vectors.
