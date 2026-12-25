@@ -16,6 +16,7 @@ members = [
     "crates/prism-emit",
     "crates/prism-photodet",
     "crates/prism-acq",
+    "crates/prism-twin",
     "crates/prism-optics",
     "crates/prism-cli",
     "xtask",
@@ -35,21 +36,27 @@ prism-core = { path = "crates/prism-core" }
 prism-emit = { path = "crates/prism-emit" }
 prism-photodet = { path = "crates/prism-photodet" }
 prism-acq = { path = "crates/prism-acq" }
+prism-twin = { path = "crates/prism-twin" }
 prism-optics = { path = "crates/prism-optics" }
 
 # Upstream FrankenSim crates (untouched local checkout under .external/frankensim/)
 fs-alloc = { path = ".external/frankensim/crates/fs-alloc" }
 fs-asbuilt = { path = ".external/frankensim/crates/fs-asbuilt" }
 fs-blake3 = { path = ".external/frankensim/crates/fs-blake3" }
+fs-eproc = { path = ".external/frankensim/crates/fs-eproc" }
 fs-evidence = { path = ".external/frankensim/crates/fs-evidence" }
 fs-exec = { path = ".external/frankensim/crates/fs-exec" }
+fs-fab = { path = ".external/frankensim/crates/fs-fab" }
 fs-fft = { path = ".external/frankensim/crates/fs-fft" }
 fs-geom = { path = ".external/frankensim/crates/fs-geom" }
 fs-io = { path = ".external/frankensim/crates/fs-io" }
+fs-la = { path = ".external/frankensim/crates/fs-la" }
 fs-math = { path = ".external/frankensim/crates/fs-math" }
 fs-phs = { path = ".external/frankensim/crates/fs-phs" }
 fs-qty = { path = ".external/frankensim/crates/fs-qty" }
 fs-rand = { path = ".external/frankensim/crates/fs-rand" }
+fs-robust = { path = ".external/frankensim/crates/fs-robust" }
+fs-toleralloc = { path = ".external/frankensim/crates/fs-toleralloc" }
 fs-vfit = { path = ".external/frankensim/crates/fs-vfit" }
 # Minimal feature set per docs/ARCHITECTURE.md §2 (avoids fs-lbm/fs-solid/fs-conduction).
 fs-render = { path = ".external/frankensim/crates/fs-render", default-features = false, features = ["chart-backends", "tracer", "volumes"] }

@@ -1,0 +1,25 @@
+[package]
+name = "prism-twin"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "L4 callback-driven imperfect-component trade-space, Sobol sensitivity & SVD identifiability, VoI experiment ranking, tolerance allocation, CVaR Pareto, and Mondrian anytime-valid lot-drift monitoring."
+
+[package.metadata.frankensim]
+layer = "L4"
+
+[dependencies]
+fs-eproc = { workspace = true }
+fs-evidence = { workspace = true }
+fs-fab = { workspace = true }
+fs-la = { workspace = true }
+fs-math = { workspace = true }
+fs-rand = { workspace = true }
+fs-robust = { workspace = true }
+fs-toleralloc = { workspace = true }
+prism-core = { workspace = true }
+
+[lints]
+workspace = true

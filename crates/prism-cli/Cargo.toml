@@ -23,6 +23,7 @@ prism-core = { workspace = true }
 prism-emit = { workspace = true }
 prism-optics = { workspace = true }
 prism-photodet = { workspace = true }
+prism-twin = { workspace = true }
 
 [lints]
 workspace = true
