@@ -17,6 +17,7 @@ path = "src/main.rs"
 [dependencies]
 fs-evidence = { workspace = true }
 fs-io = { workspace = true }
+fs-math = { workspace = true }
 fs-qty = { workspace = true }
 prism-acq = { workspace = true }
 prism-core = { workspace = true }

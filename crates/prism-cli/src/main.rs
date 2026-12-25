@@ -15,6 +15,7 @@
 mod optics_cmd;
 mod safety_cmd;
 mod transport_cmd;
+mod twin_cmd;
 mod upstream_bridge;
 
 use prism_acq::{
@@ -544,13 +545,24 @@ fn print_help() {
         "prism {} — PrismSim active optical sensor simulation CLI\n\n\
          USAGE:\n  prism <COMMAND> [OPTIONS]\n\n\
          COMMANDS:\n  \
-         run          Run the Slice 1 deterministic photon-to-accumulator spine\n  \
-         optics       Run the Slice 2 real-glass overlap, as-built, filter OOB & speckle audit\n  \
-         safety       Run the Slice 3 fs-phs pulser, emitter aging & advisory IEC safety matrix\n  \
-         transport    Run the Slice 4 granular BRDF, Mie-audited dust, StrayLedger & MC falsifier\n  \
-         rtl-vectors  Emit quarantined ADPT-2026-07 dual-bank Vernier RTL vectors\n  \
-         version      Print PrismSim crate versions\n  \
-         help         Show this help message\n\n\
+         run              Run the Slice 1 deterministic photon-to-accumulator spine\n  \
+         optics           Run the Slice 2 real-glass overlap, as-built, filter OOB & speckle audit\n  \
+         safety           Run the Slice 3 fs-phs pulser, emitter aging & advisory IEC safety matrix\n  \
+         transport        Run the Slice 4 granular BRDF, Mie-audited dust, StrayLedger & MC falsifier\n  \
+         sensitivity      Run Slice 5 Owen-scrambled Sobol QMC sensitivity & SVD identifiability\n  \
+         next-experiment  Run Slice 5 Value-of-Information bench experiment ranker\n  \
+         toleralloc       Run Slice 5 fs-toleralloc + fs-fab GD&T tolerance allocation\n  \
+         trade-space      Run Slice 5 Quality-TMC-Reliability CVaR Pareto trade-space\n  \
+         monitor          Run Slice 5 fs-eproc 3-channel Mondrian lot-drift monitor\n  \
+         rtl-vectors      Emit quarantined ADPT-2026-07 dual-bank Vernier RTL vectors\n  \
+         version          Print PrismSim crate versions\n  \
+         help             Show this help message\n\n\
+         TWIN (SLICE 5) OPTIONS:\n  \
+         sensitivity --samples <usize>                   QMC Sobol base samples (default 512)\n  \
+         next-experiment --samples <usize>               QMC Sobol base samples (default 512)\n  \
+         toleralloc --k-sigma <f64>                      Tolerance-to-sigma factor (default 3.0)\n  \
+         trade-space --lots <usize> --units-per-lot <n>  Population size (default 24 x 16)\n  \
+         monitor --samples <usize>                       Stream observations per lot (default 60)\n\n\
          TRANSPORT OPTIONS:\n  \
          --material <grain|coal|wet-ore>  Granular surface preset (default coal)\n  \
          --range-m <f64>                  Target range in metres (default 30.0)\n  \
@@ -640,6 +652,20 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        "sensitivity" => {
+            run_twin_subcommand("sensitivity", twin_cmd::run_sensitivity_json(&args[1..]))
+        }
+        "next-experiment" => run_twin_subcommand(
+            "next-experiment",
+            twin_cmd::run_next_experiment_json(&args[1..]),
+        ),
+        "toleralloc" => {
+            run_twin_subcommand("toleralloc", twin_cmd::run_toleralloc_json(&args[1..]))
+        }
+        "trade-space" => {
+            run_twin_subcommand("trade-space", twin_cmd::run_trade_space_json(&args[1..]))
+        }
+        "monitor" => run_twin_subcommand("monitor", twin_cmd::run_monitor_json(&args[1..])),
         "rtl-vectors" => match run_rtl_vectors_json(&args[1..]) {
             Ok(json) => {
                 println!("{json}");
@@ -652,13 +678,14 @@ fn main() -> ExitCode {
         },
         "version" | "--version" | "-V" => {
             println!(
-                "prism-cli {} (core={}, emit={}, optics={}, photodet={}, acq={})",
+                "prism-cli {} (core={}, emit={}, optics={}, photodet={}, acq={}, twin={})",
                 env!("CARGO_PKG_VERSION"),
                 prism_core::VERSION,
                 prism_emit::VERSION,
                 prism_optics::VERSION,
                 prism_photodet::VERSION,
                 prism_acq::VERSION,
+                prism_twin::VERSION,
             );
             ExitCode::SUCCESS
         }
@@ -669,6 +696,19 @@ fn main() -> ExitCode {
         other => {
             eprintln!("unknown command: {other:?}\nRun `prism --help` for usage.");
             ExitCode::from(2)
+        }
+    }
+}
+
+fn run_twin_subcommand(name: &str, result: Result<String, String>) -> ExitCode {
+    match result {
+        Ok(json) => {
+            println!("{json}");
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("prism {name} failed: {err}");
+            ExitCode::FAILURE
         }
     }
 }
@@ -803,5 +843,36 @@ mod tests {
         assert!(a.contains("\"error_budget_pie\""));
         assert!(a.contains("\"stray_dominant_channel\": \"window-glare\""));
         assert!(a.contains("\"no_claim\""));
+    }
+
+    #[test]
+    fn slice5_twin_commands_are_deterministic_and_report_expected_verdicts() {
+        let sens_a = twin_cmd::run_sensitivity_json(&[]).expect("sensitivity a");
+        let sens_b = twin_cmd::run_sensitivity_json(&[]).expect("sensitivity b");
+        assert_eq!(sens_a, sens_b);
+        assert!(sens_a.contains("\"schema\": \"prismsim.slice5.sensitivity.v1\""));
+        assert!(sens_a.contains("\"numerical_rank\": 1"));
+        assert!(sens_a.contains("\"numerical_rank\": 5"));
+        assert!(sens_a.contains("\"no_claim\""));
+
+        let next_exp = twin_cmd::run_next_experiment_json(&[]).expect("next-experiment");
+        assert!(next_exp.contains("\"schema\": \"prismsim.slice5.next_experiment.v1\""));
+        assert!(next_exp.contains("\"recommended_next\""));
+
+        let tol = twin_cmd::run_toleralloc_json(&[]).expect("toleralloc");
+        assert!(tol.contains("\"schema\": \"prismsim.slice5.toleralloc.v1\""));
+        assert!(tol.contains("\"robustness_confirmed\": true"));
+        assert!(tol.contains("\"action\": \"loosen\""));
+
+        let ts = twin_cmd::run_trade_space_json(&[]).expect("trade-space");
+        assert!(ts.contains("\"schema\": \"prismsim.slice5.trade_space.v1\""));
+        assert!(ts.contains("\"pareto_optimal\": true"));
+        assert!(ts.contains("\"pareto_optimal\": false"));
+
+        let mon = twin_cmd::run_monitor_json(&[]).expect("monitor");
+        assert!(mon.contains("\"schema\": \"prismsim.slice5.monitor.v1\""));
+        assert!(mon.contains("\"status\": \"stable\""));
+        assert!(mon.contains("\"status\": \"drift\""));
+        assert!(mon.contains("\"has_staleness_receipt\": true"));
     }
 }

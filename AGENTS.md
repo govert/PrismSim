@@ -23,7 +23,7 @@ Working doctrine for AI coding agents and contributors in **PrismSim** (PRISM â€
      ```
 3. **Never run `cargo fmt --all`:** That walks into `.external/*` path dependencies. Always scope formatting strictly to pack crates:
    ```bash
-   cargo fmt -p prism-core -p prism-emit -p prism-photodet -p prism-acq -p prism-optics -p prism-cli -p prism-xtask
+   cargo fmt -p prism-core -p prism-emit -p prism-photodet -p prism-acq -p prism-twin -p prism-optics -p prism-cli -p prism-xtask
    ```
 4. **FrankenSim layer & dependency discipline (enforced by `cargo xtask check`):**
    - `L1` (`prism-core`), `L3` (`prism-emit`, `prism-photodet`, `prism-acq`), `L4` (`prism-twin`), `L5` (`prism-optics`), `L6` (`prism-cli`), `TOOL` (`prism-xtask`).
@@ -43,7 +43,7 @@ Working doctrine for AI coding agents and contributors in **PrismSim** (PRISM â€
 - **Inner loop verification:** Run targeted `cargo test -p <crate>` while iterating; before closing a bead or pushing, run:
   1. `cargo test --workspace`
   2. `cargo clippy --workspace --all-targets --no-deps -- -D warnings`
-  3. `cargo fmt -p prism-core -p prism-emit -p prism-photodet -p prism-acq -p prism-optics -p prism-cli -p prism-xtask --check`
+  3. `cargo fmt -p prism-core -p prism-emit -p prism-photodet -p prism-acq -p prism-twin -p prism-optics -p prism-cli -p prism-xtask --check`
   4. `cargo xtask check`
 - **Slice-exit bug scan:** Run `ubs crates/ xtask/` (never `.external/`) before closing a vertical slice.
 - **Git hygiene:** Use small, atomic commits with clear messages. Never delete files or run destructive git commands without explicit user confirmation.

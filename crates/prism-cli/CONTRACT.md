@@ -6,14 +6,17 @@ L5 optical transport (`prism-optics`), L1 data contracts (`prism-core`), L3
 imperfect emitters & advisory safety (`prism-emit`), L3 photodetection
 (`prism-photodet` Campbell/FFT-CF + optional event-MC auditor), and L3
 acquisition (`prism-acq` wideband AFE + imperfect ADC + bit-exact dual-bank
-Vernier accumulator) via `prism run`, `prism optics`, `prism safety`,
-`prism transport`, and `prism rtl-vectors`. Subsequent slices add `prism sensitivity`,
-`prism next-experiment`, `prism toleralloc`, `prism trade-space`,
-`prism monitor`, `prism blind-score`, and `prism verify-package`.
+Vernier accumulator), and L4 imperfect-component trade-space, tolerance
+allocation, sensitivity/VoI, and Mondrian lot-drift monitoring (`prism-twin`)
+via `prism run`, `prism optics`, `prism safety`, `prism transport`,
+`prism sensitivity`, `prism next-experiment`, `prism toleralloc`,
+`prism trade-space`, `prism monitor`, and `prism rtl-vectors`. Slice 6 adds
+`prism blind-score` and `prism verify-package`.
 
 Layer: `L6` (HELM). Runtime dependencies: `prism-core` (`L1`), `prism-emit`
-(`L3`), `prism-photodet` (`L3`), `prism-acq` (`L3`), `prism-optics` (`L5`),
-`fs-qty` (`UTIL`), `fs-evidence` (`UTIL`), `fs-io` (`L2`).
+(`L3`), `prism-photodet` (`L3`), `prism-acq` (`L3`), `prism-twin` (`L4`),
+`prism-optics` (`L5`), `fs-math` (`L1`), `fs-qty` (`UTIL`),
+`fs-evidence` (`UTIL`), `fs-io` (`L2`).
 
 ## Public types and semantics
 - Binary `prism` with subcommands:
@@ -33,6 +36,12 @@ Layer: `L6` (HELM). Runtime dependencies: `prism-core` (`L1`), `prism-emit`
     layered `EmpiricalDust` audited against upstream Lorenz–Mie, `WindowFouling`
     + `StrayLedger`, and control-variate multiple-scatter MC falsifier emitting
     the Error Budget Pie JSON.
+  - `prism sensitivity`, `prism next-experiment`, `prism toleralloc`,
+    `prism trade-space`, `prism monitor` — execute the Slice 5 L4 `prism-twin`
+    Owen-scrambled Sobol QMC sensitivity & SVD identifiability, VoI bench
+    planner, `fs-toleralloc` + `fs-fab` tolerance allocation, `fs-robust`
+    Quality–TMC–Reliability CVaR Pareto trade-space, and `fs-eproc` 3-channel
+    Mondrian lot-drift monitor over coupled L3/L5 physics callbacks.
   - `prism rtl-vectors [OPTIONS]` — emits deterministic quarantined
     (`ADPT-2026-07`) dual-bank Vernier verification vectors for out-of-process
     HDL cross-checks.
@@ -78,6 +87,10 @@ None.
   `prism-photodet` `V_br(T)` shift).
 - End-to-end deterministic `prism transport` test verifying Slice 4 schema,
   window-glare `StrayLedger` dominance, and Error Budget Pie output.
+- End-to-end deterministic Slice 5 `prism-twin` CLI tests verifying Sobol/SVD
+  rank-1 vs. rank-5 identifiability, VoI experiment ranking, `fs-toleralloc`
+  robustness confirmation, CVaR Pareto dominance flagging, and Mondrian
+  `LOT-A` stable vs. `LOT-B` drifted `CalibrationStalenessReceipt`.
 - Deterministic `prism rtl-vectors` test verifying `ADPT-2026-07` quarantine
   framing and exact `63`-shot Vernier metadata.
 
